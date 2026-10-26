@@ -1,307 +1,212 @@
 """
-Feature statistics, normality, outlier detection, leakage, imbalance, etc.
+Pure statistical helpers used by datalyzer.analyses.
+
+Nothing in here prints, picks columns or knows about the schema: every function
+takes plain arrays / Series / DataFrames and returns numbers.
 """
 
-# Functions: feature_statistics, detect_outliers, detect_target_leakage, detect_imbalance, suggest_model, check_normality, compute_covariance_matrix, feature_target_association, class_imbalance_ratio, sensitivity_analysis, compute_vif, compute_mutual_info
-import pandas as pd
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
 import numpy as np
-from scipy.stats import zscore, normaltest, chi2_contingency, spearmanr, kruskal, shapiro, kstest, skew, kurtosis, probplot
-from statsmodels.stats.outliers_influence import variance_inflation_factor
-from sklearn.feature_selection import mutual_info_regression, mutual_info_classif
-from rich.table import Table
-from datalyzer.config import console
-def sensitivity_analysis(df, target_col, model=None, n_repeats=5, random_state=42):
-	"""
-	Perform sensitivity analysis using permutation importance.
-	If no model is provided, uses RandomForest for regression/classification.
-	Returns a DataFrame of feature importances.
-	"""
-	from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
-	from sklearn.inspection import permutation_importance
-	data = df.dropna(subset=[target_col])
-	X = data.drop(columns=[target_col])
-	y = data[target_col]
-	if model is None:
-		if pd.api.types.is_numeric_dtype(y) and y.nunique() > 10:
-			model = RandomForestRegressor(random_state=random_state)
-		else:
-			model = RandomForestClassifier(random_state=random_state)
-	X = X.select_dtypes(include=["float64", "int64"])
-	if X.empty:
-		return pd.DataFrame(columns=["Feature", "Importance"])
-	model.fit(X.fillna(0), y)
-	result = permutation_importance(model, X.fillna(0), y, n_repeats=n_repeats, random_state=random_state)
-	importances = pd.DataFrame({
-		"Feature": X.columns,
-		"Importance": result.importances_mean
-	}).sort_values(by="Importance", ascending=False)
-	return importances
+import pandas as pd
+from scipy import stats as sps
 
-def compute_covariance_matrix(df, output_dir=None):
-	"""
-	Compute the covariance matrix of numeric columns in the DataFrame.
-	If output_dir is provided, save the matrix as CSV and return the file path.
-	"""
-	import os
-	numeric_df = df.select_dtypes(include=["float64", "int64"])
-	if numeric_df.empty:
+ROUND_DIGITS = 4
+
+
+# ---------------------------------------------------------------------------
+# JSON helpers
+# ---------------------------------------------------------------------------
+
+def clean_value(v: Any) -> Any:
+	"""Recursively convert to JSON-safe plain Python: floats rounded, NaN/inf -> None."""
+	if isinstance(v, dict):
+		return {(k if isinstance(k, str) else str(clean_value(k))): clean_value(x) for k, x in v.items()}
+	if isinstance(v, (list, tuple, set)):
+		return [clean_value(x) for x in v]
+	if isinstance(v, np.ndarray):
+		return [clean_value(x) for x in v.tolist()]
+	if isinstance(v, (pd.Timestamp, np.datetime64)):
+		ts = pd.Timestamp(v)
+		return None if pd.isna(ts) else ts.isoformat()
+	if v is None or v is pd.NA or v is pd.NaT:
 		return None
-	cov_matrix = numeric_df.cov()
-	if output_dir:
-		os.makedirs(output_dir, exist_ok=True)
-		file_path = os.path.join(output_dir, "covariance_matrix.csv")
-		cov_matrix.to_csv(file_path)
-		return file_path
-	return cov_matrix
+	if isinstance(v, (bool, np.bool_)):
+		return bool(v)
+	if isinstance(v, (int, np.integer)):
+		return int(v)
+	if isinstance(v, (float, np.floating)):
+		f = float(v)
+		if math.isnan(f) or math.isinf(f):
+			return None
+		return round(f, ROUND_DIGITS)
+	if isinstance(v, str):
+		return v
+	return str(v)
 
-def feature_statistics(df):
-	stats = df.describe(include='all').transpose()
-	stats['missing_values'] = df.isnull().sum()
-	stats['missing_pct'] = (df.isnull().sum() / len(df) * 100).round(2)
-	stats['unique_values'] = df.nunique()
-	numeric_cols = df.select_dtypes(include=['int64', 'float64']).columns
-	stats.loc[numeric_cols, 'variance'] = df[numeric_cols].var()
-	table = Table(show_header=True, header_style="bold magenta")
-	for col in stats.columns:
-		table.add_column(str(col))
-	for index, row in stats.iterrows():
-		table.add_row(*[str(x) for x in row.values])
-	console.print(table)
-	readiness = 100
-	suggestions = []
-	if stats['missing_pct'].max() > 0:
-		readiness -= 10
-		suggestions.append("Consider imputing missing values.")
-	if stats['unique_values'].min() < 2:
-		readiness -= 10
-		suggestions.append("Some features may be constant; remove them.")
-	if len(numeric_cols) == 0:
-		readiness -= 20
-		suggestions.append("No numeric features detected; may affect modeling.")
-	if df.duplicated().sum() > 0:
-		readiness -= 5
-		suggestions.append("Duplicate rows detected. Consider removing duplicates.")
-	if df.isnull().sum().max() > len(df) * 0.5:
-		readiness -= 15
-		suggestions.append("Some columns have >50% missing values.")
-	if len(df.columns) > 100:
-		readiness -= 5
-		suggestions.append("High dimensionality may require feature selection.")
-	console.print(f"[bold green]ML Readiness Score: {readiness}/100[/bold green]")
-	if suggestions:
-		console.print("[yellow]Suggestions:[/yellow]")
-		for s in suggestions:
-			console.print(f"- {s}")
-	return stats, readiness, suggestions
 
-def detect_outliers(df, numeric_columns):
-	outliers = {}
-	for col in numeric_columns:
-		try:
-			z_scores = zscore(df[col].dropna())
-			outlier_idx = np.where(abs(z_scores) > 3)[0]
-			outlier_pct = len(outlier_idx) / len(df) * 100
-			outliers[col] = {'count': len(outlier_idx), 'percent': round(outlier_pct,2)}
-		except Exception:
-			outliers[col] = {'count': 0, 'percent': 0}
-	return outliers
-
-def is_regression_target(y):
-	return pd.api.types.is_numeric_dtype(y) and y.nunique() > len(y) * 0.5
-
-def detect_target_leakage(df, target_col, threshold=0.95):
-	"""
-	Score each numeric feature on its own against the target with 3-fold CV
-	(R² for regression, accuracy for classification).
-	Returns {feature: score} for features scoring above threshold.
-	"""
-	from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-	from sklearn.model_selection import cross_val_score
-	data = df.dropna(subset=[target_col])
-	X = data.drop(columns=[target_col]).select_dtypes(include=['int64', 'float64'])
-	y = data[target_col]
-	regression = is_regression_target(y)
-	leakage = {}
-	for col in X.columns:
-		try:
-			if regression:
-				model = RandomForestRegressor(n_estimators=50, random_state=42)
-				score = cross_val_score(model, X[[col]].fillna(0), y, cv=3, scoring='r2').mean()
-			else:
-				model = RandomForestClassifier(n_estimators=50, random_state=42)
-				score = cross_val_score(model, X[[col]].fillna(0), y, cv=3, scoring='accuracy').mean()
-			if score > threshold:
-				leakage[col] = round(float(score), 4)
-		except Exception:
-			pass
-	return leakage
-
-def detect_imbalance(df, target_col):
+def fnum(v: Any) -> Optional[float]:
+	"""Float rounded to ROUND_DIGITS, or None for missing/NaN/inf."""
+	if v is None:
+		return None
 	try:
-		# Skip imbalance check if more than 10 unique classes
-		if df[target_col].nunique() > 10:
-			return {}
-		counts = df[target_col].value_counts(normalize=True)
-		imbalance = counts[counts < 0.3]
-		return imbalance.to_dict()
-	except Exception:
-		return {}
+		f = float(v)
+	except (TypeError, ValueError):
+		return None
+	if math.isnan(f) or math.isinf(f):
+		return None
+	return round(f, ROUND_DIGITS)
 
-def suggest_model(df, target_col):
-	col_type = df[target_col].dtype
-	unique_vals = df[target_col].nunique()
-	if col_type in ['int64', 'float64']:
-		suggestion = "Classification (numeric)" if unique_vals <= 10 else "Regression"
-	else:
-		suggestion = "Classification (categorical)"
-	console.print(f"[bold magenta]Suggested Model Type: {suggestion}[/bold magenta]")
-	return suggestion
 
-def run_statistical_diagnostics(df, target_col):
-	normality_dict = check_normality(df)
-	normality_results = list(normality_dict.values())
-	vif = compute_vif(df)
-	mi = compute_mutual_info(df, target_col)
-	return {"normality": normality_results, "vif": vif.to_dict(), "mutual_info": mi.to_dict()}
+# ---------------------------------------------------------------------------
+# Tests and effect sizes
+# ---------------------------------------------------------------------------
 
-def get_top_correlations(df, threshold=0.8, top_n=10):
-	if df is None or df.empty:
-		return []
-	corr_matrix = df.corr(numeric_only=True).abs()
-	corr_matrix_values = corr_matrix.where(~np.tril(np.ones(corr_matrix.shape)).astype(bool))
-	top_pairs = (
-		corr_matrix_values.stack()
-		.sort_values(ascending=False)
-		.head(top_n)
-		.reset_index()
-		.values.tolist()
-	)
-	top_pairs = [tuple(x) for x in top_pairs if x[2] >= threshold]
-	return top_pairs
+def normality_tests(values: np.ndarray) -> Dict[str, Any]:
+	"""Skew, kurtosis, Shapiro, D'Agostino and KS p-values for a 1-D sample (n >= 8)."""
+	x = np.asarray(values, dtype=float)
+	_, shapiro_p = sps.shapiro(x)
+	_, dagostino_p = sps.normaltest(x)
+	_, ks_p = sps.kstest(x, "norm", args=(x.mean(), x.std(ddof=1)))
+	ps = [shapiro_p, dagostino_p, ks_p]
+	return {
+		"skew": fnum(sps.skew(x)),
+		"kurtosis": fnum(sps.kurtosis(x)),
+		"shapiro_p": fnum(shapiro_p),
+		"dagostino_p": fnum(dagostino_p),
+		"ks_p": fnum(ks_p),
+		"is_normal": bool(all(np.isfinite(p) and p > 0.05 for p in ps)),
+	}
 
-def check_normality(df, output_dir="reports/plots"):
-	import os
-	results = {}
-	os.makedirs(output_dir, exist_ok=True)
-	numeric_cols = df.select_dtypes(include=['float64', 'int64']).columns
-	for col in numeric_cols:
-		data = df[col].dropna()
-		if len(data) < 10:
-			continue
-		try:
-			sample = data.sample(min(5000, len(data)), random_state=42)
-			shapiro_stat, shapiro_p = shapiro(sample)
-			dagostino_stat, dagostino_p = normaltest(sample)
-			ks_stat, ks_p = kstest(sample, 'norm', args=(sample.mean(), sample.std()))
-			results[col] = {
-				"feature": col,
-				"skew": round(skew(sample), 3),
-				"kurtosis": round(kurtosis(sample), 3),
-				"Shapiro_p": round(shapiro_p, 4),
-				"DAgostino_p": round(dagostino_p, 4),
-				"KS_p": round(ks_p, 4),
-				"p_value": round(np.mean([shapiro_p, dagostino_p, ks_p]), 4),
-				"is_normal": all(p > 0.05 for p in [shapiro_p, dagostino_p, ks_p]),
-			}
-			import matplotlib.pyplot as plt
-			probplot(sample, dist="norm", plot=plt)
-			plt.title(f"Distribution of {col} (QQ Plot)", fontsize=20, fontweight="bold", fontname="Times New Roman")
-			plt.xlabel(col, fontsize=16, fontweight='bold', fontname="Times New Roman")
-			plt.ylabel("Quantiles", fontsize=16, fontweight='bold', fontname="Times New Roman")
-			plt.xticks(fontsize=14, fontweight='bold', fontname="Times New Roman")
-			plt.yticks(fontsize=14, fontweight='bold', fontname="Times New Roman")
-			plt.tight_layout()
-			plot_path = os.path.join(output_dir, f"qqplot_{col}.png")
-			plt.savefig(plot_path)
-			plt.close()
-		except Exception as e:
-			results[col] = {
-				"feature": col,
-				"skew": 0,
-				"kurtosis": 0,
-				"Shapiro_p": 0,
-				"DAgostino_p": 0,
-				"KS_p": 0,
-				"is_normal": False,
-				"error": str(e)
-			}
-	return results
 
-def compute_vif(df):
-	numeric_df = df.select_dtypes(include=["float64", "int64"]).dropna()
-	if numeric_df.shape[1] < 2:
-		return pd.DataFrame(columns=["Feature", "VIF"])
-	vif_data = []
-	for i, col in enumerate(numeric_df.columns):
-		try:
-			vif_value = variance_inflation_factor(numeric_df.values, i)
-			vif_data.append({"Feature": col, "VIF": round(vif_value, 3)})
-		except Exception:
-			vif_data.append({"Feature": col, "VIF": np.nan})
-	vif_df = pd.DataFrame(vif_data)
-	return vif_df.sort_values(by="VIF", ascending=False)
+def zscore_outliers(values: pd.Series, threshold: float = 3.0, n_examples: int = 5) -> Dict[str, Any]:
+	"""Outliers by |z| > threshold among non-null values; pct relative to the non-null count."""
+	x = values.dropna().astype(float)
+	n = len(x)
+	std = x.std(ddof=0) if n else float("nan")
+	if n == 0 or not np.isfinite(std) or std == 0:
+		return {"count": 0, "pct": 0.0, "examples": []}
+	z = (x - x.mean()) / std
+	mask = z.abs() > threshold
+	count = int(mask.sum())
+	order = z[mask].abs().sort_values(ascending=False).index[:n_examples]
+	return {
+		"count": count,
+		"pct": fnum(count / n * 100.0),
+		"examples": [fnum(v) for v in x.loc[order].tolist()],
+	}
 
-def compute_mutual_info(df, target_col):
-	if target_col not in df.columns:
-		return pd.DataFrame(columns=["Feature", "Mutual_Info"])
-	y = df[target_col]
-	X = df.drop(columns=[target_col])
-	X_num = X.select_dtypes(include=["float64", "int64"])
-	if X_num.empty:
-		return pd.DataFrame(columns=["Feature", "Mutual_Info"])
-	try:
-		if pd.api.types.is_numeric_dtype(y):
-			mi = mutual_info_regression(X_num, y, random_state=42)
-		else:
-			mi = mutual_info_classif(X_num, y.astype("category").cat.codes, random_state=42)
-		mi_df = pd.DataFrame({
-			"Feature": X_num.columns,
-			"Mutual_Info": np.round(mi, 4)
-		}).sort_values(by="Mutual_Info", ascending=False)
-	except Exception as e:
-		mi_df = pd.DataFrame(columns=["Feature", "Mutual_Info"])
-	return mi_df
 
-def feature_target_association(df, target):
-    """Measure strength of relationship between each feature and target."""
-    results = {}
-    if target not in df.columns:
-        return results
-    for col in df.columns:
-        if col == target:
-            continue
-        pair = df[[col, target]].dropna()
-        x, y = pair[col], pair[target]
-        try:
-            if pd.api.types.is_numeric_dtype(x) and pd.api.types.is_numeric_dtype(y):
-                # Spearman rank correlation (monotonic association)
-                stat, p = spearmanr(x, y)
-                test = "Spearman"
-            elif pd.api.types.is_numeric_dtype(x) and not pd.api.types.is_numeric_dtype(y):
-                # Kruskal–Wallis (nonparametric)
-                groups = [x[y == val] for val in np.unique(y)]
-                stat, p = kruskal(*groups)
-                test = "Kruskal–Wallis"
-            else:
-                # Chi-square test for categorical association
-                table = pd.crosstab(x, y)
-                stat, p, dof, _ = chi2_contingency(table)
-                test = "Chi-square"
-            results[col] = {"test": test, "stat": round(stat, 3), "p_value": round(p, 4)}
-        except Exception as e:
-            results[col] = {"error": str(e)}
-    return results
+def cramers_v(x: pd.Series, y: pd.Series) -> Tuple[float, float, float]:
+	"""Chi-square statistic, p-value and Cramer's V of two aligned label series."""
+	table = pd.crosstab(x, y)
+	r, k = table.shape
+	if r < 2 or k < 2:
+		return float("nan"), float("nan"), float("nan")
+	chi2, p, _, _ = sps.chi2_contingency(table.values, correction=False)
+	n = table.values.sum()
+	v = math.sqrt(chi2 / (n * (min(r, k) - 1))) if n > 0 else float("nan")
+	return float(chi2), float(p), float(min(v, 1.0))
 
-def class_imbalance_ratio(df, target):
-    """Compute class imbalance ratio for classification targets."""
-    if target not in df.columns:
-        return None
-    y = df[target]
-    # Skip imbalance check if more than 10 unique classes
-    if y.nunique() > 10:
-        return None
-    if y.nunique() <= 1:
-        return None
-    counts = y.value_counts()
-    ir = round(counts.max() / counts.min(), 2)
-    return {"counts": counts.to_dict(), "imbalance_ratio": ir}
+
+def kruskal_epsilon(values: pd.Series, groups: pd.Series) -> Tuple[float, float, float]:
+	"""Kruskal-Wallis H, p-value and epsilon-squared of `values` grouped by `groups`."""
+	samples = [g.to_numpy(dtype=float) for _, g in values.groupby(groups, observed=True) if len(g) > 0]
+	if len(samples) < 2:
+		return float("nan"), float("nan"), float("nan")
+	h, p = sps.kruskal(*samples)
+	n = sum(len(s) for s in samples)
+	eps = h / (n - 1) if n > 1 else float("nan")
+	return float(h), float(p), float(eps)
+
+
+def spearman(x: pd.Series, y: pd.Series) -> Tuple[float, float]:
+	rho, p = sps.spearmanr(x.to_numpy(dtype=float), y.to_numpy(dtype=float))
+	return float(rho), float(p)
+
+
+def high_pairs(matrix: pd.DataFrame, threshold: float) -> List[Dict[str, Any]]:
+	"""Upper-triangle pairs with |value| > threshold, sorted by |value| descending."""
+	cols = list(matrix.columns)
+	pairs = []
+	for i in range(len(cols)):
+		for j in range(i + 1, len(cols)):
+			v = matrix.iat[i, j]
+			if v is not None and not pd.isna(v) and abs(v) > threshold:
+				pairs.append({"a": cols[i], "b": cols[j], "value": fnum(v)})
+	pairs.sort(key=lambda d: -abs(d["value"]))
+	return pairs
+
+
+def compute_vif(frame: pd.DataFrame, cap: float = 1e6) -> Tuple[Dict[str, float], List[str]]:
+	"""VIF per column of an all-float, NaN-free frame (constant term added).
+
+	Returns (vif, capped) where `capped` lists columns whose VIF was infinite
+	or above `cap` (perfect multicollinearity) and were reported as `cap`.
+	"""
+	from statsmodels.stats.outliers_influence import variance_inflation_factor
+	from statsmodels.tools.tools import add_constant
+	exog = add_constant(frame.to_numpy(dtype=float), has_constant="add")
+	out: Dict[str, float] = {}
+	capped: List[str] = []
+	with np.errstate(divide="ignore", invalid="ignore"):
+		for i, col in enumerate(frame.columns):
+			v = float(variance_inflation_factor(exog, i + 1))
+			if not np.isfinite(v) or v > cap:
+				v = cap
+				capped.append(col)
+			out[col] = v
+	return out, capped
+
+
+# ---------------------------------------------------------------------------
+# Text
+# ---------------------------------------------------------------------------
+
+STOPWORDS = frozenset("""
+a about above after again against all also am an and any are as at be because been before being
+below between both but by can could did do does doing down during each few for from further had
+has have having he her here hers herself him himself his how i if in into is it its itself just
+me more most my myself no nor not now of off on once only or other our ours ourselves out over own
+same she should so some such than that the their theirs them themselves then there these they this
+those through to too under until up very was we were what when where which while who whom why will
+with would you your yours yourself yourselves yet via per etc one get got
+""".split())
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+
+def top_words(texts: Iterable[str], n: int = 10) -> List[List[Any]]:
+	"""Most common lowercase alphanumeric tokens (length >= 3, no stopwords)."""
+	counter: Counter = Counter()
+	for t in texts:
+		for tok in _TOKEN_RE.findall(str(t).lower()):
+			if len(tok) >= 3 and tok not in STOPWORDS:
+				counter[tok] += 1
+	return [[w, int(c)] for w, c in counter.most_common(n)]
+
+
+# ---------------------------------------------------------------------------
+# Removed legacy API. These names only exist so the old cli.py still imports
+# until it is rewritten; calling any of them raises. Delete after the merge.
+# ---------------------------------------------------------------------------
+
+def _removed(name: str):
+	def stub(*args, **kwargs):
+		raise NotImplementedError(
+			"datalyzer.stats.%s was removed; use datalyzer.analyses.get_analyses()" % name)
+	stub.__name__ = name
+	return stub
+
+
+for _legacy in ("feature_statistics", "detect_outliers", "detect_target_leakage", "detect_imbalance",
+                "feature_target_association", "class_imbalance_ratio", "sensitivity_analysis",
+                "check_normality", "compute_mutual_info", "compute_covariance_matrix", "suggest_model",
+                "is_regression_target", "run_statistical_diagnostics", "get_top_correlations"):
+	globals()[_legacy] = _removed(_legacy)
+del _legacy
