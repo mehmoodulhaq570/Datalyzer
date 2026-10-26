@@ -185,22 +185,3 @@ def tsne_scatter(embedding: np.ndarray, color_values: Optional[np.ndarray], titl
 		                alpha=0.7, edgecolor="k", linewidths=0.3, s=25)
 		fig.colorbar(sc, ax=ax)
 		return _finish(ax, title, "t-SNE 1", "t-SNE 2")
-
-
-# ---------------------------------------------------------------------------
-# Removed legacy API. These names only exist so the old cli.py still imports
-# until it is rewritten; calling any of them raises. Delete after the merge.
-# ---------------------------------------------------------------------------
-
-def _removed(name: str):
-	def stub(*args, **kwargs):
-		raise NotImplementedError(
-			"datalyzer.plots.%s was removed; use datalyzer.analyses.get_analyses()" % name)
-	stub.__name__ = name
-	return stub
-
-
-for _legacy in ("save_unique_plot", "plot_distributions", "plot_correlation",
-                "compute_feature_importance", "dimensionality_estimation"):
-	globals()[_legacy] = _removed(_legacy)
-del _legacy

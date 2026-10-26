@@ -1,27 +1,5 @@
 """Tests for datalyzer.advisor. Also provides make_results(), reused by test_report.py."""
 
-import sys
-import types
-
-
-def _ensure_importable():
-	"""`datalyzer/__init__` imports the CLI, which may be mid-rewrite on this branch
-	(it still imports the removed report.generate_interactive_report). Stub the CLI
-	module so the package itself can be imported by these tests."""
-	try:
-		import datalyzer  # noqa: F401
-	except ImportError:
-		for name in list(sys.modules):
-			if name == "datalyzer" or name.startswith("datalyzer."):
-				del sys.modules[name]
-		stub = types.ModuleType("datalyzer.cli")
-		stub.main = lambda *a, **k: None
-		sys.modules["datalyzer.cli"] = stub
-		import datalyzer  # noqa: F401
-
-
-_ensure_importable()
-
 import numpy as np  # noqa: E402
 
 from datalyzer.advisor import CATEGORY_CAP, advise, score_findings  # noqa: E402
@@ -62,7 +40,7 @@ def make_schema(targets=True):
 		"spend_x2": _col("spend_x2", ColumnRole.NUMERIC, 470),
 		"city": _col("city", ColumnRole.CATEGORICAL, 5, dtype="object"),
 		"region": _col("region", ColumnRole.CATEGORICAL, 5, dtype="object", overridden=True,
-			reason="forced by --categorical-cols"),
+			reason="forced by --cat-cols"),
 		"member": _col("member", ColumnRole.BOOLEAN, 2, dtype="bool"),
 		"signup": _col("signup", ColumnRole.DATETIME, 300, dtype="datetime64[ns]"),
 		"comment": _col("comment", ColumnRole.TEXT, 450, dtype="object"),
@@ -239,6 +217,17 @@ def test_specific_findings_fire():
 	assert weak and weak[0].columns == ["age"]
 	assert not _find(findings, "profiling")
 	assert not _find(findings, "sample_size")
+
+
+def test_target_skew_advice_depends_on_direction():
+	results = make_results()
+	right = _find(advise(results)[0], "target_skew", SEVERITY_INFO, "price")[0]
+	assert "right-skewed" in right.message and "log1p" in right.recommendation
+
+	results.ok("normality").data["columns"]["price"]["skew"] = -1.4
+	left = _find(advise(results)[0], "target_skew", SEVERITY_INFO, "price")[0]
+	assert "left-skewed" in left.message
+	assert "Yeo-Johnson" in left.recommendation and "log/Box-Cox will not help" in left.recommendation
 
 
 def test_imbalance_thresholds_and_rare_classes():

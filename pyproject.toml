@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 license = { text = "MIT" }
 name = "smart-datalyzer"
-version = "0.1.2"
+version = "0.2.0"
 description = "Data analysis and reporting toolkit"
 authors = [
     { name = "Mehmood Ul Haq", email = "mehmoodulhaq1040@gmail.com" }
@@ -35,6 +35,7 @@ pdf = ["pdfkit"]
 parquet = ["pyarrow"]
 excel = ["openpyxl", "xlrd"]
 all = ["pdfkit", "pyarrow", "openpyxl", "xlrd"]
+dev = ["pytest", "pyarrow"]
 
 [project.urls]
 Homepage = "https://github.com/mehmoodulhaq570/smart-datalyzer"
@@ -49,3 +50,8 @@ include = ["datalyzer*"]
 
 [tool.setuptools.package-data]
 datalyzer = ["templates/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: end-to-end runs with plots or CLI subprocesses (deselect with -m \"not slow\")"]
+filterwarnings = ["ignore::DeprecationWarning:openpyxl.*"]

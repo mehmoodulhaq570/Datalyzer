@@ -471,11 +471,18 @@ def _target_rules(results: Results, target: str, out: _Collector) -> None:
 		norm = results.ok("normality")
 		skew = _num(_dict(_dict(norm.data.get("columns")).get(target)).get("skew")) if norm else None
 		if skew is not None and abs(skew) > SKEW_THRESHOLD:
+			if skew > 0:
+				advice = ("Model log1p('{}') (or a Box-Cox transform) and invert predictions, or use "
+					"TransformedTargetRegressor.".format(target))
+			else:
+				# log/Box-Cox only shorten a right tail; a left tail needs Yeo-Johnson or reflection
+				advice = ("The long tail is on the low side, so log/Box-Cox will not help: use a "
+					"Yeo-Johnson transform (PowerTransformer) via TransformedTargetRegressor, or "
+					"reflect it first (log1p(max - '{}')) and invert predictions.".format(target))
 			out.add(SEVERITY_INFO, "target_skew",
-				"Regression target '{}' is heavily skewed (skew {}).".format(target, _fmt(skew, 2)),
-				"Model log1p('{}') (or a Box-Cox transform) and invert predictions, or use "
-				"TransformedTargetRegressor.".format(target),
-				columns=[target], target=target)
+				"Regression target '{}' is heavily {}-skewed (skew {}).".format(
+					target, "right" if skew > 0 else "left", _fmt(skew, 2)),
+				advice, columns=[target], target=target)
 
 	# Leakage
 	leak = results.ok("leakage", target)

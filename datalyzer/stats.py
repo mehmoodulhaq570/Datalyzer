@@ -189,24 +189,3 @@ def top_words(texts: Iterable[str], n: int = 10) -> List[List[Any]]:
 			if len(tok) >= 3 and tok not in STOPWORDS:
 				counter[tok] += 1
 	return [[w, int(c)] for w, c in counter.most_common(n)]
-
-
-# ---------------------------------------------------------------------------
-# Removed legacy API. These names only exist so the old cli.py still imports
-# until it is rewritten; calling any of them raises. Delete after the merge.
-# ---------------------------------------------------------------------------
-
-def _removed(name: str):
-	def stub(*args, **kwargs):
-		raise NotImplementedError(
-			"datalyzer.stats.%s was removed; use datalyzer.analyses.get_analyses()" % name)
-	stub.__name__ = name
-	return stub
-
-
-for _legacy in ("feature_statistics", "detect_outliers", "detect_target_leakage", "detect_imbalance",
-                "feature_target_association", "class_imbalance_ratio", "sensitivity_analysis",
-                "check_normality", "compute_mutual_info", "compute_covariance_matrix", "suggest_model",
-                "is_regression_target", "run_statistical_diagnostics", "get_top_correlations"):
-	globals()[_legacy] = _removed(_legacy)
-del _legacy

@@ -83,6 +83,16 @@ def test_integer_with_few_values_is_categorical():
 	assert "few distinct integer values" in reason
 
 
+def test_spread_out_integer_levels_stay_numeric():
+	# Experimental settings (e.g. temperatures 800..1200 in steps of 50) are numeric, not codes
+	temps = pd.Series(RNG.choice([800, 850, 900, 950, 1000, 1050, 1100, 1150, 1200], size=N), name="Sintering Temperature (°C)")
+	r, reason = infer_column_role(temps)
+	assert r == ColumnRole.NUMERIC, reason
+	assert "numeric setting" in reason
+	hold = pd.Series(RNG.choice([10, 15, 20, 25, 30], size=N), name="Holding Time (min)")
+	assert infer_column_role(hold)[0] == ColumnRole.NUMERIC
+
+
 def test_date_strings_are_datetime():
 	dates = pd.date_range("2020-01-01", periods=N, freq="D").strftime("%Y-%m-%d")
 	r, reason = infer_column_role(pd.Series(dates, name="signup"))
@@ -307,7 +317,7 @@ def test_overrides():
 	schema = infer_schema(df, targets=["spend"], overrides=ov)
 	assert schema.columns["age"].role == ColumnRole.CATEGORICAL
 	assert schema.columns["age"].overridden
-	assert schema.columns["age"].reason == "set by --categorical-cols"
+	assert schema.columns["age"].reason == "set by --cat-cols"
 	assert schema.role("city") == ColumnRole.TEXT
 	assert "customer_id" not in schema.columns and schema.ignored == ["customer_id"]
 	assert not schema.columns["income"].overridden

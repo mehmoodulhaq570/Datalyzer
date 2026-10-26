@@ -28,7 +28,9 @@ Column role rules (evaluated in this order on the non-null values)
 	                   - an identifier-like name and unique ratio >= 0.9, or
 	                   - a consecutive sequence starting at 0 or 1 (a row index).
 	                   Float columns with decimals are never IDs.
-	      CATEGORICAL  integer-valued with <= 10 distinct values.
+	      CATEGORICAL  integer-valued with <= 10 distinct values that are near-consecutive
+	                   (max - min <= 2 * distinct, e.g. ratings 1..5); spread-out levels
+	                   such as 800/900/1000 are measured settings and stay NUMERIC.
 	      NUMERIC      everything else.
 	6. Category dtype   -> CATEGORICAL.
 	7. Other strings:
@@ -97,7 +99,7 @@ ID_MIN_ROWS = 20
 ID_UNIQUE_RATIO = 0.95
 ID_UNIQUE_RATIO_HINTED = 0.9
 ID_HIGH_CARD_RATIO = 0.8
-MAX_INT_CATEGORIES = 10         # integer columns with <= this many values are categorical
+MAX_INT_CATEGORIES = 10         # integer columns with <= this many near-consecutive values are categorical
 TEXT_AVG_LENGTH = 30
 TEXT_AVG_WORDS = 3
 TEXT_UNIQUE_RATIO = 0.5
@@ -111,12 +113,12 @@ _RANDOM_STATE = 0
 _OVERRIDE_FLAGS = (
 	# (SchemaOverrides attribute, CLI flag, role)
 	("id_cols", "--id-cols", ColumnRole.ID),
-	("categorical_cols", "--categorical-cols", ColumnRole.CATEGORICAL),
-	("numeric_cols", "--numeric-cols", ColumnRole.NUMERIC),
-	("datetime_cols", "--datetime-cols", ColumnRole.DATETIME),
+	("categorical_cols", "--cat-cols", ColumnRole.CATEGORICAL),
+	("numeric_cols", "--num-cols", ColumnRole.NUMERIC),
+	("datetime_cols", "--date-cols", ColumnRole.DATETIME),
 	("text_cols", "--text-cols", ColumnRole.TEXT),
 )
-_IGNORE_FLAG = "--ignore-cols"
+_IGNORE_FLAG = "--ignore"
 _TASK_FLAG = "--task"
 
 _ID_TOKENS = frozenset({"id", "ids", "uuid", "guid", "key", "pk", "code", "idx"})
@@ -282,8 +284,14 @@ def _numeric_role(vals: np.ndarray, n_unique: int, hinted: bool, source: str) ->
 		if n_unique == n and lo in (0.0, 1.0) and hi - lo + 1 == n_unique:
 			return ColumnRole.ID, "consecutive integer sequence {}..{} (looks like a row index)".format(int(lo), int(hi))
 	if is_int and n_unique <= MAX_INT_CATEGORIES:
-		return ColumnRole.CATEGORICAL, "{} distinct values: few distinct integer values, treated as categories{}".format(
-			n_unique, source)
+		# Codes are (near-)consecutive (1..5, 0..3); spread-out levels such as
+		# 800/900/1000 or 10/15/20 are measured settings and stay numeric.
+		span = float(vals.max()) - float(vals.min())
+		if span <= 2 * n_unique:
+			return ColumnRole.CATEGORICAL, "{} distinct values: few distinct integer values, treated as categories{}".format(
+				n_unique, source)
+		return ColumnRole.NUMERIC, "{} distinct integer levels spread over {:g}..{:g}: treated as a numeric setting{}".format(
+			n_unique, float(vals.min()), float(vals.max()), source)
 	kind = "integer" if is_int else "numeric"
 	return ColumnRole.NUMERIC, "{} distinct {} values{}".format(n_unique, kind, source)
 
