@@ -93,71 +93,138 @@ pip install -e .
 
 ## 🎮 Usage
 
-### Basic Usage (Single Target)
+### Profile a Dataset (No Target)
+
+```bash
+smart-datalyzer data.csv
+```
+
+Without a target column Smart Datalyzer profiles the dataset: column roles, missing values,
+duplicates, distributions, correlations, outliers and an ML readiness score.
+
+### Single Target
 
 ```bash
 python -m datalyzer data.xlsx "target_column"
-```
-
-Or using the installed command:
-
-```bash
+# or, using the installed command
 smart-datalyzer data.xlsx "target_column"
 ```
+
+The task (regression, binary or multiclass classification) is detected from the target and
+every target-specific analysis (class balance, associations, leakage, importance) runs for it.
 
 ### Multiple Target Columns
 
 ```bash
-python -m datalyzer data.csv "target1" "target2" "target3"
+smart-datalyzer data.csv "target1" "target2" "target3"
+```
+
+Every target-specific analysis runs once per target.
+
+### Supported Formats
+
+CSV, TSV/TXT (separator and encoding auto-detected), Excel (`.xlsx`, `.xls`), Parquet, JSON and JSON Lines.
+
+```bash
+smart-datalyzer book.xlsx --list-sheets             # show the sheets and exit
+smart-datalyzer book.xlsx "Revenue" --sheet Sales   # analyse a specific sheet (name or 0-based index)
+smart-datalyzer export.txt --sep ";" --encoding latin-1
 ```
 
 ### Command Line Arguments
 
 ```bash
-python -m datalyzer <file> <target> [OPTIONS]
+smart-datalyzer <file> [target ...] [OPTIONS]
 # or
-smart-datalyzer <file> <target> [OPTIONS]
+python -m datalyzer <file> [target ...] [OPTIONS]
 
 Arguments:
-  file                    Path to dataset (CSV or XLSX)
-  target                  Target column name(s) - space separated for multiple
+  file                     Path to the dataset
+  target                   Zero or more target columns (space separated).
+                           None = profiling only
 
-Options:
-  --stats                 Run detailed statistical analysis
-  --outliers             Detect and report outliers
-  --leakage              Detect target leakage features
-  --imbalance            Check class imbalance
-  --plots                Generate all visualization plots
-  --report               Generate interactive HTML/JSON report
-  --auto                 Run full automatic analysis (recommended)
-  --max_rows N           Limit rows to read (default: 100000)
-  --output_dir DIR       Output directory (default: "reports")
+Analyses (default: all of them, plus reports):
+  --stats                  Feature statistics, normality, correlation, VIF, importance
+  --outliers               Detect outliers
+  --leakage                Detect target leakage
+  --imbalance              Check class imbalance
+  --plots                  Generate plots
+  --report                 Write HTML/JSON (and PDF if pdfkit is installed) reports
+  --auto                   Run every analysis and write reports
+
+Schema overrides (correct the automatic column understanding):
+  --task {regression,binary,multiclass}   Force the task type for every target
+  --id-cols COL [COL ...]                 Identifier columns (excluded from modelling)
+  --cat-cols COL [COL ...]                Treat as categorical
+  --num-cols COL [COL ...]                Treat as numeric
+  --date-cols COL [COL ...]               Treat as dates
+  --text-cols COL [COL ...]               Treat as free text
+  --ignore COL [COL ...]                  Drop from the analysis entirely
+
+Loading:
+  --sheet SHEET            Excel sheet name or 0-based index (default: first sheet)
+  --list-sheets            List the sheets of an Excel file and exit
+  --encoding ENC           Text encoding (default: auto-detect)
+  --sep SEP                Column separator (default: auto-detect)
+  --max_rows N, --max-rows N   Read at most N rows (default: all rows)
+
+Output:
+  --output_dir DIR, --output-dir DIR   Output directory (default: "reports")
+  --no-cache               Recompute instead of reusing cached results
+  --version                Show the version and exit
 ```
+
+With no analysis flags every analysis runs and the reports are written. Passing analysis
+flags runs only those (always-on checks such as the overview, missing values and the
+target summary run regardless); add `--report` to also write the reports.
+
+Put list options such as `--id-cols` **after** the target columns, otherwise the target
+names are read as part of the list.
+
+Exit codes: `0` success, `1` unexpected error, `2` the dataset could not be loaded.
 
 ### Examples
 
-**Quick Analysis:**
+**Quick profile of a new dataset:**
+
+```bash
+smart-datalyzer customers.csv
+```
+
+**Full analysis for one target:**
 
 ```bash
 python -m datalyzer sales.xlsx "Revenue" --auto
 ```
 
-**Detailed Statistical Report:**
+**Detailed statistical report:**
 
 ```bash
 smart-datalyzer customers.csv "Churn" --stats --plots --report
 ```
 
-**Multiple Targets with Custom Output:**
+**Multiple targets with custom output:**
 
 ```bash
-smart-datalyzer experiment.xlsx "Outcome1" "Outcome2" --auto --output_dir results
+smart-datalyzer experiment.xlsx "Outcome1" "Outcome2" --sheet Results --output_dir results
 ```
 
-**Outlier & Leakage Detection:**
+**Correcting the column understanding:**
+
+```bash
+smart-datalyzer loans.csv "default" --task binary --id-cols loan_id customer_id --cat-cols zip_code --ignore notes
+```
+
+**Outlier & leakage detection only:**
 
 ```bash
 python -m datalyzer medical.csv "Disease" --outliers --leakage
+```
+
+**Large file, first 50,000 rows, no cache:**
+
+```bash
+smart-datalyzer big.parquet "label" --max-rows 50000 --no-cache
 ```
 
 ## 📊 Output Structure

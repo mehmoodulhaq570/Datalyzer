@@ -1,8 +1,14 @@
-# Smart Datalyzer package init
 """
-Smart Datalyzer package init: exposes main CLI entry point and core modules.
+Smart Datalyzer: profile a dataset for ML readiness.
+
+Exposes the CLI entry point and the programmatic pipeline API. Heavy modules
+(pandas analyses, plotting, reports) are only imported when a run starts.
 """
 
-from .cli import main
+from datalyzer.cli import get_version as _get_version, main
+from datalyzer.contracts import RunOptions
+from datalyzer.pipeline import run_pipeline
 
-__all__ = ["main"]
+__version__ = _get_version()
+
+__all__ = ["main", "run_pipeline", "RunOptions", "__version__"]
