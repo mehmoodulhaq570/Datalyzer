@@ -1,356 +1,253 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <title>Smart Dataset Analyzer Interactive Report</title>
-    <style>
-      /* ========== GLOBAL STYLE ========== */
-      body {
-        font-family: "Times New Roman", serif;
-        background-color: #f8f9fa;
-        margin: 20px;
-        color: #222;
-      }
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Smart Datalyzer Report — {{ file_name }}</title>
+<style>
+  :root {
+    --bg: #f8f9fa; --card: #ffffff; --text: #222; --muted: #666; --border: #d0d7d4;
+    --accent: #1b5e20; --accent-soft: #e8f5e9; --head: #e0f2f1; --stripe: #f7faf8; --hover: #f1f8e9;
+    --h2-bg: #ecf0f1; --h2-text: #2c3e50;
+    --crit: #b71c1c; --crit-bg: #fdecea; --warn: #8a5300; --warn-bg: #fff4e0;
+    --info: #0d47a1; --info-bg: #e8f0fe; --good: #1b5e20; --good-bg: #e8f5e9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15191a; --card: #1f2526; --text: #e4e8e6; --muted: #9aa5a1; --border: #3a4442;
+      --accent: #81c784; --accent-soft: #233227; --head: #253634; --stripe: #232a2b; --hover: #2a3530;
+      --h2-bg: #262e30; --h2-text: #dce3e1;
+      --crit: #ff8a80; --crit-bg: #3b2222; --warn: #ffcc80; --warn-bg: #3a2f1c;
+      --info: #90caf9; --info-bg: #1d2a3a; --good: #a5d6a7; --good-bg: #1f3323;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Times New Roman", Times, serif; background: var(--bg); color: var(--text);
+    margin: 0; padding: 16px; line-height: 1.45;
+  }
+  .container { max-width: 1200px; margin: 0 auto; }
+  h1 { color: var(--accent); margin: 0 0 6px; }
+  h2 {
+    color: var(--h2-text); background: var(--h2-bg); border-left: 6px solid var(--accent);
+    padding: 6px 12px; border-radius: 4px; margin: 36px 0 12px;
+  }
+  h3 { color: var(--accent); margin: 0 0 8px; }
+  h4 { margin: 16px 0 6px; }
+  .card {
+    background: var(--card); border-radius: 10px; box-shadow: 0 3px 8px rgba(0,0,0,.1);
+    padding: 18px 20px; margin-top: 18px;
+  }
+  .muted, .note { color: var(--muted); }
+  .note { font-size: 13px; font-style: italic; margin: 4px 0; }
+  header.card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+  .meta { margin: 2px 0; }
+  .score {
+    min-width: 150px; text-align: center; border-radius: 14px; padding: 14px 18px; color: #fff;
+  }
+  .score .value { font-size: 48px; font-weight: bold; line-height: 1; }
+  .score .label { font-size: 14px; letter-spacing: .5px; }
+  .score.good { background: #2e7d32; } .score.fair { background: #ef8f00; }
+  .score.poor { background: #c62828; } .score.none { background: #78909c; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .chip {
+    display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 13px;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--border);
+  }
+  .chip.target { background: var(--info-bg); color: var(--info); }
+  .chip.override { background: var(--warn-bg); color: var(--warn); }
+  .finding { border-left: 5px solid; border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
+  .finding p { margin: 2px 0; }
+  .finding .rec { color: var(--muted); }
+  .finding.critical { border-color: var(--crit); background: var(--crit-bg); }
+  .finding.warning { border-color: var(--warn); background: var(--warn-bg); }
+  .finding.info { border-color: var(--info); background: var(--info-bg); }
+  .sev-critical { color: var(--crit); } .sev-warning { color: var(--warn); } .sev-info { color: var(--info); }
+  .table-wrap { overflow-x: auto; margin: 10px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--head); font-weight: bold; }
+  tr:nth-child(even) td { background: var(--stripe); }
+  tr:hover td { background: var(--hover); }
+  tr.warn td { background: var(--warn-bg); }
+  tr.bad td { background: var(--crit-bg); font-weight: bold; }
+  tr.good td { color: var(--good); }
+  tr.target-row td { background: var(--info-bg); }
+  caption { text-align: left; font-weight: bold; padding: 4px 0; }
+  dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0; }
+  dl.kv dt { font-weight: bold; } dl.kv dd { margin: 0; }
+  .plot-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
+  .plot-gallery figure { margin: 0; }
+  .plot-gallery img { width: 100%; height: auto; border-radius: 8px; box-shadow: 0 3px 8px rgba(0,0,0,.12); background: #fff; }
+  .plot-gallery figcaption { font-size: 12px; color: var(--muted); word-break: break-all; }
+  a { color: var(--info); }
+  footer { text-align: center; margin: 40px 0 10px; font-size: 14px; color: var(--muted); }
+  @media (max-width: 600px) {
+    body { padding: 10px; } .score .value { font-size: 36px; } table { font-size: 13px; }
+    dl.kv { grid-template-columns: 1fr; } dl.kv dd { margin-bottom: 6px; }
+  }
+</style>
+</head>
+{% macro render_table(table) -%}
+<div class="table-wrap">
+  <table>
+    {% if table.caption %}<caption>{{ table.caption }}</caption>{% endif %}
+    <thead><tr>{% for h in table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in table.rows %}<tr{% if row.cls %} class="{{ row.cls }}"{% endif %}>{% for c in row.cells %}<td>{{ c }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if table.more %}<p class="note">… {{ table.more }} more rows not shown (see summary.json).</p>{% endif %}
+</div>
+{%- endmacro %}
+{% macro render_card(card) -%}
+<div class="card" id="{{ card.name }}{% if card.target %}-{{ card.target }}{% endif %}">
+  <h3>{{ card.title }}</h3>
+  {% for n in card.notes %}<p class="note">{{ n }}</p>{% endfor %}
+  {% if card.kv %}
+  <dl class="kv">{% for k, v in card.kv %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+  {% endif %}
+  {% for t in card.texts %}<p>{{ t }}</p>{% endfor %}
+  {% for link in card.links %}<p><a href="{{ link.href }}">{{ link.text }}</a> <span class="muted">({{ link.href }})</span></p>{% endfor %}
+  {% for table in card.tables %}{{ render_table(table) }}{% endfor %}
+  {% if card.plots %}
+  <div class="plot-gallery">
+    {% for p in card.plots %}<figure><img src="{{ p.src }}" alt="{{ p.alt }}" loading="lazy" /><figcaption>{{ p.alt }}</figcaption></figure>{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{%- endmacro %}
+<body>
+<div class="container">
 
-      h1 {
-        color: #1b5e20;
-        text-align: center;
-        margin-bottom: 10px;
-      }
+  <header class="card">
+    <div>
+      <h1>Smart Datalyzer Report</h1>
+      <p class="meta"><strong>File:</strong> {{ file_name }}{% if path and path != file_name %} <span class="muted">({{ path }})</span>{% endif %}</p>
+      {% if timestamp %}<p class="meta"><strong>Generated:</strong> {{ timestamp }}{% if runtime %} <span class="muted">in {{ runtime }}</span>{% endif %}</p>{% endif %}
+      <p class="meta"><strong>Size:</strong> {{ n_rows }} rows × {{ n_cols }} columns</p>
+      {% if targets %}<p class="meta"><strong>Targets:</strong>
+        {% for t in targets %}<span class="chip target">{{ t.name }} · {{ t.task }}</span> {% endfor %}</p>
+      {% else %}<p class="meta"><strong>Mode:</strong> profiling only (no target)</p>{% endif %}
+    </div>
+    <div class="score {{ score_class }}" title="ML readiness score">
+      <div class="value">{% if score is not none %}{{ score }}{% else %}—{% endif %}</div>
+      <div class="label">ML readiness / 100</div>
+    </div>
+  </header>
 
-      h2 {
-        color: #2c3e50;
-        border-left: 6px solid #1b5e20;
-        padding-left: 10px;
-        margin-top: 40px;
-        background-color: #ecf0f1;
-        padding: 5px 10px;
-        border-radius: 4px;
-      }
-
-      h3 {
-        color: #333;
-      }
-
-      /* ========== CONTAINERS ========== */
-      .card {
-        background: white;
-        border-radius: 10px;
-        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.1);
-        padding: 20px;
-        margin-top: 25px;
-      }
-
-      .readiness {
-        background: linear-gradient(135deg, #e8f5e9, #c8e6c9);
-        padding: 20px;
-        border-radius: 10px;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-        text-align: center;
-      }
-
-      .readiness h2 {
-        color: #1b5e20;
-        border-left: none;
-        background: none;
-        margin: 0;
-      }
-
-      .readiness ul {
-        list-style: disc;
-        text-align: left;
-        display: inline-block;
-      }
-
-      /* ========== TABLES ========== */
-      table {
-        border-collapse: collapse;
-        width: 100%;
-        margin: 20px 0;
-        font-size: 15px;
-      }
-
-      th,
-      td {
-        border: 1px solid #ccc;
-        padding: 8px 10px;
-        text-align: center;
-      }
-
-      th {
-        background-color: #e0f2f1;
-        font-weight: bold;
-      }
-
-      tr:nth-child(even) {
-        background-color: #f9f9f9;
-      }
-
-      tr:hover {
-        background-color: #f1f8e9;
-      }
-
-      /* ========== TOOLTIP ========== */
-      .tooltip {
-        position: relative;
-        display: inline-block;
-        cursor: pointer;
-        color: #00796b;
-        font-weight: bold;
-      }
-
-      .tooltip .tooltiptext {
-        visibility: hidden;
-        width: 240px;
-        background-color: #333;
-        color: #fff;
-        text-align: left;
-        border-radius: 6px;
-        padding: 10px;
-        position: absolute;
-        z-index: 1;
-        bottom: 125%;
-        left: 50%;
-        margin-left: -120px;
-        opacity: 0;
-        transition: opacity 0.3s;
-      }
-
-      .tooltip:hover .tooltiptext {
-        visibility: visible;
-        opacity: 1;
-      }
-
-      /* ========== IMAGE GRID ========== */
-      .plot-gallery {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
-        gap: 15px;
-        margin-top: 20px;
-      }
-
-      .plot-gallery img {
-        width: 100%;
-        border-radius: 10px;
-        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
-        transition: transform 0.2s ease;
-      }
-
-      .plot-gallery img:hover {
-        transform: scale(1.03);
-      }
-
-      /* ========== FOOTER ========== */
-      footer {
-        text-align: center;
-        margin-top: 50px;
-        font-size: 14px;
-        color: #777;
-      }
-
-      /* ========== NORMALITY COLORS ========== */
-      .non-normal {
-        color: red;
-      }
-      .normal {
-        color: green;
-      }
-    </style>
-  </head>
-
-  <body>
-    <h1>Smart Dataset Analyzer Interactive Report</h1>
-
-    <!-- Readiness Summary -->
-    <div class="readiness">
-      <h2>ML Readiness Score: {{ readiness_score }}/100</h2>
-      {% if suggestions %}
-      <h3>Actionable Suggestions:</h3>
-      <ul>
-        {% for s in suggestions %}
-        <li>{{ s }}</li>
+  <section id="findings">
+    <h2>Findings &amp; Recommendations</h2>
+    <div class="card">
+      {% if finding_groups %}
+        {% for group in finding_groups %}
+        <h3 class="sev-{{ group.severity }}">{{ group.label }} ({{ group.findings|length }})</h3>
+        {% for f in group.findings %}
+        <div class="finding {{ group.severity }}">
+          <p>{% if f.target %}<span class="chip target">{{ f.target }}</span> {% endif %}{{ f.message }}</p>
+          <p class="rec">&rarr; {{ f.recommendation }}</p>
+        </div>
         {% endfor %}
-      </ul>
+        {% endfor %}
       {% else %}
-      <p>
-        <strong>No critical issues detected.</strong> Dataset is ready for ML
-        modeling.
-      </p>
+        <p>No issues found.</p>
       {% endif %}
     </div>
+  </section>
 
-    <!-- Feature Stats -->
+  <section id="data-understanding">
+    <h2>Data Understanding</h2>
     <div class="card">
-      <h2>Feature Statistics</h2>
-      {{ stats_html|safe }}
-    </div>
-
-    <!-- Outlier Analysis -->
-    <div class="card">
-      <h2>Outlier Analysis</h2>
-      <table>
-        <tr>
-          <th>Column</th>
-          <th>Outlier Count</th>
-          <th>Example Values</th>
-          <th>Outlier %</th>
-        </tr>
-        {% for col, info in outliers.items() %}
-        <tr>
-          <td>{{ col }}</td>
-          <td>{{ info.count }}</td>
-          <td>
-            <span class="tooltip"
-              >View<span class="tooltiptext"
-                >{{ info.examples|join(', ') }}</span
-              ></span
-            >
-          </td>
-          <td>{{ info.percent }}%</td>
-        </tr>
-        {% endfor %}
-      </table>
-    </div>
-
-    <!-- Normality Analysis -->
-    <div class="card">
-      <h2>Normality Test Results</h2>
-      {% if normality %}
-      <table>
-        <tr>
-          <th>Feature</th>
-          <th>Skew</th>
-          <th>Kurtosis</th>
-          <th>Shapiro p</th>
-          <th>D’Agostino p</th>
-          <th>KS p</th>
-          <th>Status</th>
-        </tr>
-        {% for info in normality %} {% if info is mapping and "error" not in info %}
-        <tr
-          class="{% if info['is_normal'] %}normal{% else %}non-normal{% endif %}"
-        >
-          <td>{{ info['feature'] }}</td>
-          <td>{{ "%.3f"|format(info['skew']) }}</td>
-          <td>{{ "%.3f"|format(info['kurtosis']) }}</td>
-          <td>{{ "%.4f"|format(info['Shapiro_p']) }}</td>
-          <td>{{ "%.4f"|format(info['DAgostino_p']) }}</td>
-          <td>{{ "%.4f"|format(info['KS_p']) }}</td>
-          <td>
-            {% if info['is_normal'] %}✅ Normal{% else %}❌ Non-Normal{% endif
-            %}
-          </td>
-        </tr>
-        {% else %}
-        <tr style="color: red">
-          <td>{{ info.get('feature', 'Unknown') }}</td>
-          <td colspan="6">Error: {{ info.get('error', info) }}</td>
-        </tr>
-        {% endif %} {% endfor %}
-      </table>
+      {% if role_counts %}
+      <div class="chips">{% for role, n in role_counts %}<span class="chip">{{ role }}: {{ n }}</span>{% endfor %}</div>
+      {% endif %}
+      {% for t in targets %}
+      <p><span class="chip target">target</span> <strong>{{ t.name }}</strong> — {{ t.task }}{% if t.overridden %} <span class="chip override">overridden</span>{% endif %}: {{ t.reason }}</p>
+      {% endfor %}
+      {% if columns %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Column</th><th>Role</th><th>dtype</th><th>Unique</th><th>Missing %</th><th>Reason</th></tr></thead>
+          <tbody>
+          {% for c in columns %}
+            <tr{% if c.is_target %} class="target-row"{% endif %}>
+              <td>{{ c.name }}{% if c.is_target %} <span class="chip target">target</span>{% endif %}{% if c.overridden %} <span class="chip override">override</span>{% endif %}</td>
+              <td>{{ c.role }}</td><td>{{ c.dtype }}</td><td>{{ c.unique }}</td><td>{{ c.missing }}</td><td>{{ c.reason }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
       {% else %}
-      <p>No numeric columns available for normality test.</p>
+      <p class="muted">No columns.</p>
+      {% endif %}
+      {% if ignored %}<p><strong>Ignored columns:</strong> {{ ignored|join(", ") }}</p>{% endif %}
+      {% for w in schema_warnings %}<p class="sev-warning">⚠ {{ w }}</p>{% endfor %}
+    </div>
+  </section>
+
+  {% if source_rows or source_warnings or renamed or converted %}
+  <section id="source">
+    <h2>Source Details</h2>
+    <div class="card">
+      {% if source_rows %}<dl class="kv">{% for k, v in source_rows %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>{% endif %}
+      {% if converted %}<p><strong>Text columns converted to numbers:</strong> {{ converted|join(", ") }}</p>{% endif %}
+      {% if renamed %}
+      <h4>Renamed columns</h4>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Original</th><th>Cleaned</th></tr></thead>
+        <tbody>{% for a, b in renamed %}<tr><td>{{ a }}</td><td>{{ b }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+      {% if source_warnings %}
+      <h4>Loader warnings</h4>
+      <ul>{% for w in source_warnings %}<li>{{ w }}</li>{% endfor %}</ul>
       {% endif %}
     </div>
+  </section>
+  {% endif %}
 
-    {% for target in targets %}
-    <!-- Leakage -->
-    <div class="card">
-      <h2>Target Leakage Detection (Target: {{ target }})</h2>
-      {% if leakage.get(target) %}
-      <table>
-        <tr>
-          <th>Feature</th>
-          <th>CV Score (3-fold)</th>
-        </tr>
-        {% for col, score in leakage[target].items() %}
-        <tr class="non-normal">
-          <td>{{ col }}</td>
-          <td>{{ "%.2f"|format(score) }}</td>
-        </tr>
-        {% endfor %}
-      </table>
-      {% else %}
-      <p>No strong evidence of target leakage detected.</p>
-      {% endif %}
-    </div>
+  {% if dataset_cards %}
+  <section id="dataset-analyses">
+    <h2>Dataset Analyses</h2>
+    {% for card in dataset_cards %}{{ render_card(card) }}{% endfor %}
+  </section>
+  {% endif %}
 
-    <!-- Imbalance -->
+  {% for section in target_sections %}
+  <section class="target-section" id="target-{{ loop.index }}">
+    <h2>Target: {{ section.name }}</h2>
+    {% if section.info %}
     <div class="card">
-      <h2>Class Imbalance Check (Target: {{ target }})</h2>
-      {% if imbalance.get(target) %}
-      <table>
-        <tr>
-          <th>Minority Class (&lt;30%)</th>
-          <th>Percentage</th>
-        </tr>
-        {% for cls, pct in imbalance[target].items() %}
-        <tr style="color: red">
-          <td>{{ cls }}</td>
-          <td>{{ "%.2f"|format(pct * 100) }}%</td>
-        </tr>
-        {% endfor %}
-      </table>
-      {% else %}
-      <p>Target appears balanced, or is continuous (more than 10 classes).</p>
-      {% endif %}
-    </div>
-    {% endfor %}
-
-    <!-- Sectioned Visualizations -->
-    {% for section, gallery in plot_groups.items() %} {% if gallery and section
-    != 'Feature Importance' and section != 'PCA' and section != 't-SNE' %}
-    <div class="card">
-      <h2>{{ section }}</h2>
-      <div class="plot-gallery">
-        {% for plot in gallery %}
-        <img src="{{ plot }}" alt="{{ section }}" width="400" />
-        {% endfor %}
-      </div>
-    </div>
-    {% endif %} {% endfor %} {% if plot_groups['Feature Importance'] and
-    plot_groups['Feature Importance']|length > 0 %}
-    <div class="card">
-      <h2>Feature Importance</h2>
-      <div class="plot-gallery">
-        <img
-          src="{{ plot_groups['Feature Importance'][0] }}"
-          alt="Feature Importance"
-          style="max-width: 500px; height: auto"
-        />
-      </div>
-    </div>
-    {% endif %} {% if plot_groups['PCA'] and plot_groups['PCA']|length > 0 %}
-    <div class="card">
-      <h2>PCA Plot</h2>
-      <div class="plot-gallery">
-        {% for plot in plot_groups['PCA'] %}
-        <img
-          src="{{ plot }}"
-          alt="PCA Plot"
-          style="max-width: 500px; height: auto"
-        />
-        {% endfor %}
-      </div>
-    </div>
-    {% endif %} {% if plot_groups['t-SNE'] and plot_groups['t-SNE']|length > 0
-    %}
-    <div class="card">
-      <h2>t-SNE Plot</h2>
-      <div class="plot-gallery">
-        {% for plot in plot_groups['t-SNE'] %}
-        <img
-          src="{{ plot }}"
-          alt="t-SNE Plot"
-          style="max-width: 500px; height: auto"
-        />
-        {% endfor %}
-      </div>
+      <p><strong>Task:</strong> {{ section.info.task }}{% if section.info.overridden %} <span class="chip override">overridden</span>{% endif %} — {{ section.info.reason }}</p>
+      <p class="muted">Missing target values: {{ section.info.n_missing }}{% if section.info.n_classes != "—" %} · Classes: {{ section.info.n_classes }}{% endif %}</p>
     </div>
     {% endif %}
+    {% for card in section.cards %}{{ render_card(card) }}{% endfor %}
+    {% if not section.cards %}<div class="card"><p class="muted">No target analyses completed for this target.</p></div>{% endif %}
+  </section>
+  {% endfor %}
 
-    <footer>
-      <p>Generated on {{ timestamp }} | Smart Datalyzer</p>
-    </footer>
-  </body>
+  {% if not_ok %}
+  <section id="skipped">
+    <h2>Skipped &amp; Failed Analyses</h2>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Analysis</th><th>Target</th><th>Status</th><th>Reason</th></tr></thead>
+          <tbody>
+          {% for r in not_ok %}
+            <tr{% if r.status == "failed" %} class="bad"{% endif %}><td>{{ r.title }}</td><td>{{ r.target }}</td><td>{{ r.status }}</td><td>{{ r.reason }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+
+  <footer>Generated by Smart Datalyzer{% if timestamp %} · {{ timestamp }}{% endif %}</footer>
+</div>
+</body>
 </html>

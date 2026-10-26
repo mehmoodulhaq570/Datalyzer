@@ -1,11 +1,11 @@
 """
-Main analysis logic and CLI entry point for Smart Datalyzer package
+Programmatic entry point for Smart Datalyzer.
+
+	from datalyzer.core import run_pipeline, RunOptions
+	results = run_pipeline(RunOptions(path="data.csv", targets=["price"], report=False))
 """
 
-from .stats import *
-from .plots import *
-from .report import *
-from .utils import *
-from .config import *
+from datalyzer.contracts import Results, RunOptions
+from datalyzer.pipeline import run_pipeline
 
-# CLI main function will be moved here after refactor
+__all__ = ["run_pipeline", "RunOptions", "Results"]

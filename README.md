@@ -1,4 +1,4 @@
-[![Version](https://img.shields.io/badge/version-0.1.2-blue)](https://github.com/mehmoodulhaq570/smart-datalyzer)
+[![Version](https://img.shields.io/badge/version-0.2.0-blue)](https://github.com/mehmoodulhaq570/smart-datalyzer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python](https://img.shields.io/badge/python-3.8+-green.svg)](https://www.python.org/downloads/)
 [![Issues](https://img.shields.io/github/issues/mehmoodulhaq570/smart-datalyzer)](https://github.com/mehmoodulhaq570/smart-datalyzer/issues)
@@ -11,9 +11,15 @@
 
 ## 🚀 Key Features
 
+### 🧠 Data Understanding
+
+- **Column Roles**: Every column is classified once as numeric, categorical, boolean, datetime, ID, free text, constant or empty — with the reason shown, and override flags when the guess is wrong
+- **Task Detection**: One consistent rule decides regression, binary or multiclass for each target; profiling mode when no target is given
+- **Adaptive Analysis**: Only analyses that make sense for the data run; the rest are reported as skipped with a reason, and a failing analysis never stops the run
+
 ### 📊 Data Quality & Profiling
 
-- **Smart Dataset Loading**: Automatic detection of CSV/XLSX files with type inference
+- **Robust Loading**: CSV/TSV/TXT (delimiter and encoding auto-detected), Excel with sheet selection, Parquet, JSON and JSON Lines; messy headers cleaned and numbers stored as text ("1,234", "$5", "12%") converted
 - **Duplicate Detection**: Identify and report duplicate rows
 - **Mixed Type Detection**: Find columns with inconsistent data types
 - **Auto Type Conversion**: Intelligent conversion of string columns to numeric
@@ -23,17 +29,17 @@
 
 ### 🎯 Target-Aware Analysis (Multiple Targets Support)
 
-- **Target Leakage Detection**: Identify features that leak target information (>95% accuracy)
+- **Target Leakage Detection**: Single-feature cross-validated models flag features that predict the target on their own (R² / balanced accuracy > 0.95)
 - **Class Imbalance Analysis**: Compute imbalance ratios and distribution statistics
-- **Feature-Target Association**: Statistical tests (ANOVA, Kruskal-Wallis, Chi-square)
+- **Feature-Target Association**: Test chosen by column roles (Spearman, Kruskal-Wallis, Chi-square + Cramér's V) with effect sizes
 - **Sensitivity Analysis**: Permutation importance for feature ranking
-- **Model Suggestion**: Automatic recommendation (Regression vs Classification)
+- **Mutual Information & Feature Importance**: Categorical, boolean and date features included via encoding
 
 ### 📈 Statistical Diagnostics
 
 - **Normality Testing**: Shapiro-Wilk, D'Agostino, Kolmogorov-Smirnov tests with QQ plots
 - **Outlier Detection**: Z-score based detection with percentage reporting
-- **Correlation Analysis**: Pearson, Spearman, Kendall correlation matrices
+- **Correlation Analysis**: Spearman/Pearson heatmaps, plus Cramér's V between categorical columns
 - **VIF Computation**: Variance Inflation Factor for multicollinearity detection
 - **Mutual Information**: Feature importance via mutual information scores
 - **Covariance Matrix**: Full covariance analysis with CSV export
@@ -44,7 +50,7 @@
 - **Distribution Plots**: Histograms with KDE overlays
 - **Box Plots**: Outlier visualization with quartile analysis
 - **Violin Plots**: Distribution density visualization
-- **Swarm Plots**: Individual data point overlay on boxplots
+- **Category Bar Charts**: Top values of categorical and boolean columns
 - **QQ Plots**: Quantile-quantile plots for normality assessment
 - **Correlation Heatmaps**: Multiple correlation methods with annotations
 - **Feature Importance Charts**: RandomForest-based importance ranking
@@ -59,12 +65,11 @@
 - **Plot Export**: High-resolution PNG plots (300 DPI)
 - **Caching System**: Smart caching for faster re-analysis
 
-### 🤖 Smart Auto Mode
+### 🤖 Findings & Recommendations
 
-- Automatic feature engineering recommendations
-- ML readiness scoring (0-100)
-- Actionable improvement suggestions
-- Complete pipeline execution with single flag
+- Column-specific findings graded critical / warning / info, each with a concrete recommendation
+- ML readiness score (0-100) derived from the findings
+- Console, HTML and JSON outputs built from the same results, so they always agree
 
 ## 📦 Installation
 
@@ -82,7 +87,7 @@ pip install build
 python -m build
 
 # Install
-pip install dist/smart_datalyzer-0.1.2-py3-none-any.whl
+pip install dist/smart_datalyzer-0.2.0-py3-none-any.whl
 ```
 
 ### Development Install
@@ -93,71 +98,138 @@ pip install -e .
 
 ## 🎮 Usage
 
-### Basic Usage (Single Target)
+### Profile a Dataset (No Target)
+
+```bash
+smart-datalyzer data.csv
+```
+
+Without a target column Smart Datalyzer profiles the dataset: column roles, missing values,
+duplicates, distributions, correlations, outliers and an ML readiness score.
+
+### Single Target
 
 ```bash
 python -m datalyzer data.xlsx "target_column"
-```
-
-Or using the installed command:
-
-```bash
+# or, using the installed command
 smart-datalyzer data.xlsx "target_column"
 ```
+
+The task (regression, binary or multiclass classification) is detected from the target and
+every target-specific analysis (class balance, associations, leakage, importance) runs for it.
 
 ### Multiple Target Columns
 
 ```bash
-python -m datalyzer data.csv "target1" "target2" "target3"
+smart-datalyzer data.csv "target1" "target2" "target3"
+```
+
+Every target-specific analysis runs once per target.
+
+### Supported Formats
+
+CSV, TSV/TXT (separator and encoding auto-detected), Excel (`.xlsx`, `.xls`), Parquet, JSON and JSON Lines.
+
+```bash
+smart-datalyzer book.xlsx --list-sheets             # show the sheets and exit
+smart-datalyzer book.xlsx "Revenue" --sheet Sales   # analyse a specific sheet (name or 0-based index)
+smart-datalyzer export.txt --sep ";" --encoding latin-1
 ```
 
 ### Command Line Arguments
 
 ```bash
-python -m datalyzer <file> <target> [OPTIONS]
+smart-datalyzer <file> [target ...] [OPTIONS]
 # or
-smart-datalyzer <file> <target> [OPTIONS]
+python -m datalyzer <file> [target ...] [OPTIONS]
 
 Arguments:
-  file                    Path to dataset (CSV or XLSX)
-  target                  Target column name(s) - space separated for multiple
+  file                     Path to the dataset
+  target                   Zero or more target columns (space separated).
+                           None = profiling only
 
-Options:
-  --stats                 Run detailed statistical analysis
-  --outliers             Detect and report outliers
-  --leakage              Detect target leakage features
-  --imbalance            Check class imbalance
-  --plots                Generate all visualization plots
-  --report               Generate interactive HTML/JSON report
-  --auto                 Run full automatic analysis (recommended)
-  --max_rows N           Limit rows to read (default: 100000)
-  --output_dir DIR       Output directory (default: "reports")
+Analyses (default: all of them, plus reports):
+  --stats                  Feature statistics, normality, correlation, VIF, importance
+  --outliers               Detect outliers
+  --leakage                Detect target leakage
+  --imbalance              Check class imbalance
+  --plots                  Generate plots
+  --report                 Write HTML/JSON (and PDF if pdfkit is installed) reports
+  --auto                   Run every analysis and write reports
+
+Schema overrides (correct the automatic column understanding):
+  --task {regression,binary,multiclass}   Force the task type for every target
+  --id-cols COL [COL ...]                 Identifier columns (excluded from modelling)
+  --cat-cols COL [COL ...]                Treat as categorical
+  --num-cols COL [COL ...]                Treat as numeric
+  --date-cols COL [COL ...]               Treat as dates
+  --text-cols COL [COL ...]               Treat as free text
+  --ignore COL [COL ...]                  Drop from the analysis entirely
+
+Loading:
+  --sheet SHEET            Excel sheet name or 0-based index (default: first sheet)
+  --list-sheets            List the sheets of an Excel file and exit
+  --encoding ENC           Text encoding (default: auto-detect)
+  --sep SEP                Column separator (default: auto-detect)
+  --max_rows N, --max-rows N   Read at most N rows (default: all rows)
+
+Output:
+  --output_dir DIR, --output-dir DIR   Output directory (default: "reports")
+  --no-cache               Recompute instead of reusing cached results
+  --version                Show the version and exit
 ```
+
+With no analysis flags every analysis runs and the reports are written. Passing analysis
+flags runs only those (always-on checks such as the overview, missing values and the
+target summary run regardless); add `--report` to also write the reports.
+
+Put list options such as `--id-cols` **after** the target columns, otherwise the target
+names are read as part of the list.
+
+Exit codes: `0` success, `1` unexpected error, `2` the dataset could not be loaded.
 
 ### Examples
 
-**Quick Analysis:**
+**Quick profile of a new dataset:**
+
+```bash
+smart-datalyzer customers.csv
+```
+
+**Full analysis for one target:**
 
 ```bash
 python -m datalyzer sales.xlsx "Revenue" --auto
 ```
 
-**Detailed Statistical Report:**
+**Detailed statistical report:**
 
 ```bash
 smart-datalyzer customers.csv "Churn" --stats --plots --report
 ```
 
-**Multiple Targets with Custom Output:**
+**Multiple targets with custom output:**
 
 ```bash
-smart-datalyzer experiment.xlsx "Outcome1" "Outcome2" --auto --output_dir results
+smart-datalyzer experiment.xlsx "Outcome1" "Outcome2" --sheet Results --output_dir results
 ```
 
-**Outlier & Leakage Detection:**
+**Correcting the column understanding:**
+
+```bash
+smart-datalyzer loans.csv "default" --task binary --id-cols loan_id customer_id --cat-cols zip_code --ignore notes
+```
+
+**Outlier & leakage detection only:**
 
 ```bash
 python -m datalyzer medical.csv "Disease" --outliers --leakage
+```
+
+**Large file, first 50,000 rows, no cache:**
+
+```bash
+smart-datalyzer big.parquet "label" --max-rows 50000 --no-cache
 ```
 
 ## 📊 Output Structure
@@ -165,42 +237,42 @@ python -m datalyzer medical.csv "Disease" --outliers --leakage
 ```
 reports/
 ├── plots/
-│   ├── *_distribution.png      # Distribution histograms
-│   ├── *_boxplot.png           # Box plots
-│   ├── *_violinplot.png        # Violin plots
-│   ├── *_swarmplot.png         # Swarm plots
-│   ├── *_qqplot.png            # QQ plots
-│   ├── correlation_*.png       # Correlation heatmaps
-│   ├── feature_importance.png  # Feature importance chart
-│   ├── pca_variance.png        # PCA analysis
-│   └── tsne_scatter.png        # t-SNE visualization
-├── report.html                 # Interactive HTML report
-├── summary.json                # JSON summary statistics
-├── covariance_matrix.csv       # Covariance matrix
-└── .cache/                     # Analysis cache
+│   ├── distribution_plots__*.png   # Histograms, box/violin plots, category bar charts
+│   ├── normality__*.png            # QQ plots
+│   ├── correlation__*.png          # Correlation heatmaps
+│   ├── dimensionality__*.png       # PCA variance and t-SNE
+│   ├── target_summary__*.png       # Class counts / target distribution
+│   └── feature_importance__*.png   # Feature importance per target
+├── report.html                     # HTML report (findings, column roles, every analysis)
+├── summary.json                    # Full machine-readable results
+├── covariance_matrix.csv           # Covariance matrix
+└── .cache/                         # Cached results
 ```
 
 ## 🧰 Python API Usage
 
 ```python
-from datalyzer.utils import load_dataset
-from datalyzer.stats import feature_statistics, detect_outliers
-from datalyzer.plots import plot_distributions, plot_correlation
+from datalyzer import run_pipeline, RunOptions
+from datalyzer.contracts import SchemaOverrides
 
-# Load data
-df = load_dataset("data.csv")
+results = run_pipeline(RunOptions(
+    path="data.csv",
+    targets=["Churn"],                    # [] for profiling only
+    output_dir="reports",
+    overrides=SchemaOverrides(id_cols=["customer_id"]),
+))
 
-# Get statistics
-stats, readiness, suggestions = feature_statistics(df)
-print(f"ML Readiness Score: {readiness}/100")
+print(results.readiness_score)
+for finding in results.findings:
+    print(finding.severity, finding.message, "->", finding.recommendation)
 
-# Detect outliers
-outliers = detect_outliers(df, df.select_dtypes(include=['float64', 'int64']).columns)
-
-# Generate plots
-plot_paths = plot_distributions(df, plots_dir="reports/plots")
-correlation_paths = plot_correlation(df, plots_dir="reports/plots")
+leakage = results.ok("leakage", target="Churn")  # None if skipped or failed
+if leakage:
+    print(leakage.data["flagged"])
 ```
+
+The building blocks can also be used on their own: `datalyzer.loader.load_data`,
+`datalyzer.schema.infer_schema`, `datalyzer.analyses.get_analyses` and `datalyzer.advisor.advise`.
 
 ## 🔧 Dependencies
 
@@ -215,36 +287,29 @@ correlation_paths = plot_correlation(df, plots_dir="reports/plots")
 - `seaborn` - Statistical visualizations
 - `rich` - Terminal formatting
 
-See `requirements.txt` for complete list.
+- `jinja2` - HTML report
+- `openpyxl` - Excel files
+
+Optional extras: `pip install smart-datalyzer[pdf]` (PDF reports, also needs wkhtmltopdf),
+`[parquet]`, `[excel]` (legacy `.xls`), or `[all]`.
 
 ## 🎨 Features in Detail
 
 ### ML Readiness Score
 
-Smart Datalyzer computes an ML readiness score (0-100) based on:
-
-- Missing value percentage
-- Constant features
-- Numeric vs categorical balance
-- Duplicate rows
-- Data quality issues
+The score starts at 100 and is reduced by each finding: critical −15, warning −5, info 0.
+Deductions are capped at 20 per category, so one noisy issue cannot zero the score.
 
 ### Caching System
 
-Automatically caches analysis results using SHA256 hashing for:
-
-- Faster re-analysis of same datasets
-- Incremental updates
-- Reduced computation time
+Results are cached per file (path, size and modification time) and options, so re-running
+the same command is instant. Use `--no-cache` to recompute.
 
 ### Smart Type Inference
 
-Automatically detects and suggests:
-
-- Numeric columns stored as strings
-- Categorical features with high cardinality
-- Date/time columns
-- Mixed-type columns
+The data-understanding step shows, for every column, the role it chose and why — for example
+"98% unique integer values named like an identifier" — and any choice can be corrected with
+`--id-cols`, `--cat-cols`, `--num-cols`, `--date-cols`, `--text-cols`, `--ignore` or `--task`.
 
 ## 👨‍💻 Author
 
@@ -266,7 +331,22 @@ For security issues, please see [SECURITY.md](SECURITY.md).
 
 ## 📝 Changelog
 
-### v0.1.1 (Current)
+### v0.2.0 (Current)
+
+- New data-understanding layer: column roles and task detection decided once, with overrides
+- Profiling mode (no target) and full per-target analysis for every target
+- Analyses chosen by column roles; categorical, boolean and date features included in modelling
+- Loader for CSV/TSV/TXT, Excel sheets, Parquet, JSON/JSONL with encoding and delimiter detection
+- Findings-based recommendations and readiness score; HTML/JSON built from one results object
+- Skipped and failed analyses reported with reasons instead of stopping the run
+- End-to-end test suite covering 15 dataset workcases and 10 file formats
+
+### v0.1.2
+
+- Packaging fixes: report template included in the package, missing dependencies added
+- Fixed crashes on text columns, failed loads and `--report` without `--stats`
+
+### v0.1.1
 
 - Fixed swarm plot performance issues with large datasets (added sampling limit of 2000 points)
 - Fixed filename sanitization for plots with special characters
