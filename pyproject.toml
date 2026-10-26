@@ -26,11 +26,15 @@ dependencies = [
     "matplotlib",
     "seaborn",
     "rich",
-    "jinja2"
+    "jinja2",
+    "openpyxl"
 ]
 
 [project.optional-dependencies]
 pdf = ["pdfkit"]
+parquet = ["pyarrow"]
+excel = ["openpyxl", "xlrd"]
+all = ["pdfkit", "pyarrow", "openpyxl", "xlrd"]
 
 [project.urls]
 Homepage = "https://github.com/mehmoodulhaq570/smart-datalyzer"

@@ -2,35 +2,24 @@ import pandas as pd
 import numpy as np
 from datalyzer.config import console
 
-def load_dataset(file_path, max_rows=100000):
+def load_dataset(file_path, max_rows=None, sheet=None, encoding=None, sep=None):
+	"""Backward-compatible wrapper around datalyzer.loader.load_data.
+
+	Returns the cleaned DataFrame, or None when the file cannot be loaded (the reason is
+	printed). Unlike older versions, all rows are read unless max_rows is given.
+	"""
+	from datalyzer.contracts import LoadOptions
+	from datalyzer.loader import DataLoadError, load_data
 	try:
-		if file_path.endswith('.csv'):
-			df = pd.read_csv(file_path, nrows=max_rows)
-		elif file_path.endswith('.xlsx'):
-			df = pd.read_excel(file_path, nrows=max_rows)
-		else:
-			raise ValueError("Unsupported file format! Use CSV or XLSX.")
-		console.print(f"[bold cyan]Dataset loaded successfully: {df.shape[0]} rows, {df.shape[1]} columns[/bold cyan]")
-		numeric_cols = df.select_dtypes(include=['int64', 'float64']).columns
-		cat_cols = df.select_dtypes(include=['object', 'category']).columns
-		date_cols = df.select_dtypes(include=['datetime64']).columns
-		console.print(f"[cyan]Numeric columns:[/cyan] {len(numeric_cols)}")
-		console.print(f"[cyan]Categorical columns:[/cyan] {len(cat_cols)}")
-		if len(date_cols) > 0:
-			console.print(f"[cyan]Datetime columns:[/cyan] {len(date_cols)}")
-		constant_cols = [col for col in df.columns if df[col].nunique() == 1]
-		if constant_cols:
-			console.print(f"[yellow]Warning: Constant columns detected: {constant_cols}[/yellow]")
-		missing_cols = [col for col in df.columns if df[col].isna().sum() > 0]
-		if missing_cols:
-			console.print(f"[yellow]Warning: Columns with missing values: {missing_cols}[/yellow]")
-		inconsistent_cols = [col for col in df.columns if df[col].apply(lambda x: type(x)).nunique() > 1]
-		if inconsistent_cols:
-			console.print(f"[yellow]Warning: Type inconsistencies detected: {inconsistent_cols}[/yellow]")
-		return df
-	except Exception as e:
+		loaded = load_data(file_path, LoadOptions(sheet=sheet, encoding=encoding, sep=sep, max_rows=max_rows))
+	except (DataLoadError, Exception) as e:  # DataLoadError carries a user-facing message
 		console.print(f"[red]Error loading dataset: {e}[/red]")
 		return None
+	df = loaded.df
+	console.print(f"[bold cyan]Dataset loaded successfully: {df.shape[0]} rows, {df.shape[1]} columns[/bold cyan]")
+	for warning in loaded.warnings:
+		console.print(f"[yellow]Warning: {warning}[/yellow]")
+	return df
 
 def detect_duplicates(df):
 	dup_count = df.duplicated().sum()
