@@ -226,64 +226,47 @@
           <th>KS p</th>
           <th>Status</th>
         </tr>
-
-        {% if normality %}
-        <table>
-          <tr>
-            <th>Feature</th>
-            <th>Skew</th>
-            <th>Kurtosis</th>
-            <th>Shapiro p</th>
-            <th>D’Agostino p</th>
-            <th>KS p</th>
-            <th>Status</th>
-          </tr>
-
-          {% for info in normality %} {% if info is mapping and "skew" in info
-          %}
-          <tr
-            class="{% if info['is_normal'] %}normal{% else %}non-normal{% endif %}"
-          >
-            <td>{{ info['feature'] }}</td>
-            <td>{{ "%.3f"|format(info['skew']) }}</td>
-            <td>{{ "%.3f"|format(info['kurtosis']) }}</td>
-            <td>{{ "%.4f"|format(info['Shapiro_p']) }}</td>
-            <td>{{ "%.4f"|format(info['DAgostino_p']) }}</td>
-            <td>{{ "%.4f"|format(info['KS_p']) }}</td>
-            <td>
-              {% if info['is_normal'] %}✅ Normal{% else %}❌ Non-Normal{% endif
-              %}
-            </td>
-          </tr>
-          {% else %}
-          <tr style="color: red">
-            <td>{{ info.get('feature', 'Unknown') }}</td>
-            <td colspan="6">Error: {{ info.get('error', info) }}</td>
-          </tr>
-          {% endif %} {% endfor %}
-        </table>
+        {% for info in normality %} {% if info is mapping and "error" not in info %}
+        <tr
+          class="{% if info['is_normal'] %}normal{% else %}non-normal{% endif %}"
+        >
+          <td>{{ info['feature'] }}</td>
+          <td>{{ "%.3f"|format(info['skew']) }}</td>
+          <td>{{ "%.3f"|format(info['kurtosis']) }}</td>
+          <td>{{ "%.4f"|format(info['Shapiro_p']) }}</td>
+          <td>{{ "%.4f"|format(info['DAgostino_p']) }}</td>
+          <td>{{ "%.4f"|format(info['KS_p']) }}</td>
+          <td>
+            {% if info['is_normal'] %}✅ Normal{% else %}❌ Non-Normal{% endif
+            %}
+          </td>
+        </tr>
         {% else %}
-        <p>No numeric columns available for normality test.</p>
-        {% endif %}
+        <tr style="color: red">
+          <td>{{ info.get('feature', 'Unknown') }}</td>
+          <td colspan="6">Error: {{ info.get('error', info) }}</td>
+        </tr>
+        {% endif %} {% endfor %}
       </table>
       {% else %}
       <p>No numeric columns available for normality test.</p>
       {% endif %}
     </div>
 
+    {% for target in targets %}
     <!-- Leakage -->
     <div class="card">
-      <h2>Target Leakage Detection</h2>
-      {% if leakage %}
+      <h2>Target Leakage Detection (Target: {{ target }})</h2>
+      {% if leakage.get(target) %}
       <table>
         <tr>
           <th>Feature</th>
-          <th>Accuracy</th>
+          <th>CV Score (3-fold)</th>
         </tr>
-        {% for col, acc in leakage.items() %}
-        <tr class="{% if acc > 0.95 %}non-normal{% else %}normal{% endif %}">
+        {% for col, score in leakage[target].items() %}
+        <tr class="non-normal">
           <td>{{ col }}</td>
-          <td>{{ "%.2f"|format(acc) }}</td>
+          <td>{{ "%.2f"|format(score) }}</td>
         </tr>
         {% endfor %}
       </table>
@@ -294,14 +277,14 @@
 
     <!-- Imbalance -->
     <div class="card">
-      <h2>Class Imbalance Check</h2>
-      {% if imbalance %}
+      <h2>Class Imbalance Check (Target: {{ target }})</h2>
+      {% if imbalance.get(target) %}
       <table>
         <tr>
-          <th>Class</th>
+          <th>Minority Class (&lt;30%)</th>
           <th>Percentage</th>
         </tr>
-        {% for cls, pct in imbalance.items() %}
+        {% for cls, pct in imbalance[target].items() %}
         <tr style="color: red">
           <td>{{ cls }}</td>
           <td>{{ "%.2f"|format(pct * 100) }}%</td>
@@ -309,9 +292,10 @@
         {% endfor %}
       </table>
       {% else %}
-      <p>Target variable appears balanced.</p>
+      <p>Target appears balanced, or is continuous (more than 10 classes).</p>
       {% endif %}
     </div>
+    {% endfor %}
 
     <!-- Sectioned Visualizations -->
     {% for section, gallery in plot_groups.items() %} {% if gallery and section
@@ -366,7 +350,7 @@
     {% endif %}
 
     <footer>
-      <p>Generated on {{ timestamp }} | Enhanced Smart Dataset Analyzer v2</p>
+      <p>Generated on {{ timestamp }} | Smart Datalyzer</p>
     </footer>
   </body>
 </html>

@@ -1,8 +1,8 @@
 import os
 import json
-import pdfkit
 import numpy as np
 from scipy.stats import zscore
+from datalyzer.config import console
 
 def generate_interactive_report(
 	df,
@@ -19,7 +19,8 @@ def generate_interactive_report(
 	template,
 	html_file,
 	json_file,
-	timestamp
+	timestamp,
+	targets=None
 ):
 	# 🧮 Format Outlier Examples
 	formatted_outliers = {}
@@ -31,7 +32,7 @@ def generate_interactive_report(
 			examples = numeric_values.iloc[idx].tolist()[:5]
 		except Exception:
 			examples = []
-		formatted_outliers[col] = {"count": info['count'], "examples": examples}
+		formatted_outliers[col] = {"count": info['count'], "percent": info['percent'], "examples": examples}
 
 	# Group plots by type for sectioned galleries
 	plot_groups = {
@@ -74,9 +75,6 @@ def generate_interactive_report(
 		plot_groups['t-SNE'] = [plot_groups['t-SNE'][0]]
 	if len(plot_groups['Feature Importance']) > 1:
 		plot_groups['Feature Importance'] = [plot_groups['Feature Importance'][0]]
-	# Add any file containing 'correlation' in its name to Correlation group
-	if "correlation" in f.lower() and rel_path not in plot_groups['Correlation']:
-		plot_groups['Correlation'].append(rel_path)
 	# Add correlation plots from plot_paths if present
 	corr_plot = None
 	if plot_paths:
@@ -92,7 +90,7 @@ def generate_interactive_report(
 				rel_path = os.path.relpath(p, start=output_dir) if os.path.exists(p) else p
 				plot_groups['Correlation'].append(rel_path)
 
-	stats_html = stats_df.to_html(index=True)
+	stats_html = stats_df.to_html(index=True) if stats_df is not None else ""
 	from .stats import get_top_correlations
 	top_corrs = get_top_correlations(df, threshold=0.8, top_n=10)
 
@@ -137,7 +135,8 @@ def generate_interactive_report(
 		imbalance=imbalance,
 		plot_groups=ordered_plot_groups,
 		corr_plot=corr_plot,
-		timestamp=timestamp
+		timestamp=timestamp,
+		targets=targets or list(leakage.keys())
 	)
 
 	# 🧱 Save HTML
@@ -146,13 +145,16 @@ def generate_interactive_report(
 
 	# 🪄 Generate PDF (if wkhtmltopdf available)
 	try:
+		import pdfkit
 		pdfkit.from_file(html_file, html_file.replace(".html", ".pdf"))
-		print(f"\n[green]PDF report generated: {html_file.replace('.html', '.pdf')}[/green]")
+		console.print(f"[green]PDF report generated: {html_file.replace('.html', '.pdf')}[/green]")
+	except ImportError:
+		console.print("[yellow]PDF generation skipped: install with pip install smart-datalyzer\\[pdf][/yellow]")
 	except Exception as e:
 		if "wkhtmltopdf" in str(e).lower():
-			print("[red]wkhtmltopdf not found! Install via: choco install wkhtmltopdf (run as admin)[/red]")
+			console.print("[red]wkhtmltopdf not found! Install it from https://wkhtmltopdf.org to enable PDF reports.[/red]")
 		else:
-			print(f"[yellow]PDF generation skipped: {e}[yellow]")
+			console.print(f"[yellow]PDF generation skipped: {e}[/yellow]")
 
 	# 🧩 JSON Summary
 	summary = {
@@ -160,8 +162,9 @@ def generate_interactive_report(
 		"ml_readiness_score": readiness_score,
 		"readiness_suggestions": suggestions,
 		"outliers": formatted_outliers,
+		"targets": targets,
 		"leakage": leakage,
-		"imbalance": imbalance,
+		"imbalance": {t: {str(cls): pct for cls, pct in classes.items()} for t, classes in imbalance.items()},
 		"normality": normality,
 		"rows": df.shape[0],
 		"columns": df.shape[1]
@@ -170,7 +173,7 @@ def generate_interactive_report(
 	with open(json_file, "w", encoding="utf-8") as f:
 		json.dump(summary, f, indent=4)
 
-	print(f"[green]JSON summary saved: {json_file}[green]")
+	console.print(f"[green]JSON summary saved: {json_file}[/green]")
 """
 HTML/PDF/JSON report generation for Smart Datalyzer package
 """

@@ -1,4 +1,4 @@
-[![Version](https://img.shields.io/badge/version-0.1.1-blue)](https://github.com/mehmoodulhaq570/smart-datalyzer)
+[![Version](https://img.shields.io/badge/version-0.1.2-blue)](https://github.com/mehmoodulhaq570/smart-datalyzer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python](https://img.shields.io/badge/python-3.8+-green.svg)](https://www.python.org/downloads/)
 [![Issues](https://img.shields.io/github/issues/mehmoodulhaq570/smart-datalyzer)](https://github.com/mehmoodulhaq570/smart-datalyzer/issues)
@@ -82,7 +82,7 @@ pip install build
 python -m build
 
 # Install
-pip install dist/smart_datalyzer-0.1.1-py3-none-any.whl
+pip install dist/smart_datalyzer-0.1.2-py3-none-any.whl
 ```
 
 ### Development Install
@@ -96,7 +96,7 @@ pip install -e .
 ### Basic Usage (Single Target)
 
 ```bash
-python -m smart-datalyzer data.xlsx "target_column"
+python -m datalyzer data.xlsx "target_column"
 ```
 
 Or using the installed command:
@@ -108,13 +108,13 @@ smart-datalyzer data.xlsx "target_column"
 ### Multiple Target Columns
 
 ```bash
-python -m smart-datalyzer data.csv "target1" "target2" "target3"
+python -m datalyzer data.csv "target1" "target2" "target3"
 ```
 
 ### Command Line Arguments
 
 ```bash
-python -m smart-datalyzer <file> <target> [OPTIONS]
+python -m datalyzer <file> <target> [OPTIONS]
 # or
 smart-datalyzer <file> <target> [OPTIONS]
 
@@ -139,7 +139,7 @@ Options:
 **Quick Analysis:**
 
 ```bash
-python -m smart-datalyzer sales.xlsx "Revenue" --auto
+python -m datalyzer sales.xlsx "Revenue" --auto
 ```
 
 **Detailed Statistical Report:**
@@ -157,7 +157,7 @@ smart-datalyzer experiment.xlsx "Outcome1" "Outcome2" --auto --output_dir result
 **Outlier & Leakage Detection:**
 
 ```bash
-python -m smart-datalyzer medical.csv "Disease" --outliers --leakage
+python -m datalyzer medical.csv "Disease" --outliers --leakage
 ```
 
 ## 📊 Output Structure

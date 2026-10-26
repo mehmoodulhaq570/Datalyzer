@@ -1,7 +1,6 @@
 import pandas as pd
 import numpy as np
-from rich.console import Console
-console = Console()
+from datalyzer.config import console
 
 def load_dataset(file_path, max_rows=100000):
 	try:
@@ -83,7 +82,7 @@ def detect_scaling_issues(df):
 	return scale_issues
 
 def flag_high_correlations(df, threshold=0.9):
-	corr = df.corr().abs()
+	corr = df.corr(numeric_only=True).abs()
 	upper = corr.where(np.triu(np.ones(corr.shape), k=1).astype(bool))
 	high_corr = [(col, row, val) for col in upper.columns for row, val in upper[col].dropna().items() if val > threshold]
 	if high_corr:

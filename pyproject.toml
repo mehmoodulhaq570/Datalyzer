@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 license = { text = "MIT" }
 name = "smart-datalyzer"
-version = "0.1.1"
+version = "0.1.2"
 description = "Data analysis and reporting toolkit"
 authors = [
     { name = "Mehmood Ul Haq", email = "mehmoodulhaq1040@gmail.com" }
@@ -25,8 +25,12 @@ dependencies = [
     "scikit-learn",
     "matplotlib",
     "seaborn",
-    "rich"
+    "rich",
+    "jinja2"
 ]
+
+[project.optional-dependencies]
+pdf = ["pdfkit"]
 
 [project.urls]
 Homepage = "https://github.com/mehmoodulhaq570/smart-datalyzer"
@@ -38,3 +42,6 @@ smart-datalyzer = "datalyzer.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["datalyzer*"]
+
+[tool.setuptools.package-data]
+datalyzer = ["templates/*.html"]

@@ -7,11 +7,9 @@ import seaborn as sns
 from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from rich.console import Console
 import matplotlib
 matplotlib.use('Agg')
-
-console = Console()
+from datalyzer.config import console
 
 def save_unique_plot(fig, output_dir, filename_base):
 	os.makedirs(output_dir, exist_ok=True)
@@ -210,8 +208,10 @@ def dimensionality_estimation(df, output_dir):
 	except Exception:
 		pca_path = None
 	try:
-		tsne = TSNE(n_components=2, random_state=42, perplexity=5)
-		tsne_data = tsne.fit_transform(num_df)
+		# t-SNE is O(n^2); sample large datasets
+		tsne_df = num_df.sample(n=5000, random_state=42) if len(num_df) > 5000 else num_df
+		tsne = TSNE(n_components=2, random_state=42, perplexity=min(30, len(tsne_df) - 1))
+		tsne_data = tsne.fit_transform(tsne_df)
 		tsne_path = os.path.join(plots_dir, "tsne_scatter.png")
 		plt.figure(figsize=(10, 6))
 		plt.scatter(tsne_data[:, 0], tsne_data[:, 1], alpha=0.6, c=tsne_data[:, 0], cmap="viridis", edgecolor="k", s=60)

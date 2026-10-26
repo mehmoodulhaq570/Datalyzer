@@ -5,7 +5,7 @@ Feature statistics, normality, outlier detection, leakage, imbalance, etc.
 # Functions: feature_statistics, detect_outliers, detect_target_leakage, detect_imbalance, suggest_model, check_normality, compute_covariance_matrix, feature_target_association, class_imbalance_ratio, sensitivity_analysis, compute_vif, compute_mutual_info
 import pandas as pd
 import numpy as np
-from scipy.stats import zscore, normaltest, chi2_contingency, f_oneway, kruskal, shapiro, kstest, skew, kurtosis, probplot
+from scipy.stats import zscore, normaltest, chi2_contingency, spearmanr, kruskal, shapiro, kstest, skew, kurtosis, probplot
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from sklearn.feature_selection import mutual_info_regression, mutual_info_classif
 from rich.table import Table
@@ -18,9 +18,9 @@ def sensitivity_analysis(df, target_col, model=None, n_repeats=5, random_state=4
 	"""
 	from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
 	from sklearn.inspection import permutation_importance
-	import pandas as pd
-	X = df.drop(columns=[target_col])
-	y = df[target_col]
+	data = df.dropna(subset=[target_col])
+	X = data.drop(columns=[target_col])
+	y = data[target_col]
 	if model is None:
 		if pd.api.types.is_numeric_dtype(y) and y.nunique() > 10:
 			model = RandomForestRegressor(random_state=random_state)
@@ -53,33 +53,6 @@ def compute_covariance_matrix(df, output_dir=None):
 		cov_matrix.to_csv(file_path)
 		return file_path
 	return cov_matrix
-	cov_matrix = numeric_df.cov()
-	return cov_matrix
-	"""
-	Perform sensitivity analysis using permutation importance.
-	If no model is provided, uses RandomForest for regression/classification.
-	Returns a DataFrame of feature importances.
-	"""
-	from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
-	from sklearn.inspection import permutation_importance
-	import pandas as pd
-	X = df.drop(columns=[target_col])
-	y = df[target_col]
-	if model is None:
-		if pd.api.types.is_numeric_dtype(y) and y.nunique() > 10:
-			model = RandomForestRegressor(random_state=random_state)
-		else:
-			model = RandomForestClassifier(random_state=random_state)
-	X = X.select_dtypes(include=["float64", "int64"])
-	if X.empty:
-		return pd.DataFrame(columns=["Feature", "Importance"])
-	model.fit(X.fillna(0), y)
-	result = permutation_importance(model, X.fillna(0), y, n_repeats=n_repeats, random_state=random_state)
-	importances = pd.DataFrame({
-		"Feature": X.columns,
-		"Importance": result.importances_mean
-	}).sort_values(by="Importance", ascending=False)
-	return importances
 
 def feature_statistics(df):
 	stats = df.describe(include='all').transpose()
@@ -99,17 +72,12 @@ def feature_statistics(df):
 	if stats['missing_pct'].max() > 0:
 		readiness -= 10
 		suggestions.append("Consider imputing missing values.")
-	if stats['unique_values'].max() < 2:
+	if stats['unique_values'].min() < 2:
 		readiness -= 10
 		suggestions.append("Some features may be constant; remove them.")
 	if len(numeric_cols) == 0:
 		readiness -= 20
 		suggestions.append("No numeric features detected; may affect modeling.")
-	console.print(f"[bold green]ML Readiness Score: {readiness}/100[/bold green]")
-	if suggestions:
-		console.print("[yellow]Suggestions:[/yellow]")
-		for s in suggestions:
-			console.print(f"- {s}")
 	if df.duplicated().sum() > 0:
 		readiness -= 5
 		suggestions.append("Duplicate rows detected. Consider removing duplicates.")
@@ -119,6 +87,11 @@ def feature_statistics(df):
 	if len(df.columns) > 100:
 		readiness -= 5
 		suggestions.append("High dimensionality may require feature selection.")
+	console.print(f"[bold green]ML Readiness Score: {readiness}/100[/bold green]")
+	if suggestions:
+		console.print("[yellow]Suggestions:[/yellow]")
+		for s in suggestions:
+			console.print(f"- {s}")
 	return stats, readiness, suggestions
 
 def detect_outliers(df, numeric_columns):
@@ -133,30 +106,35 @@ def detect_outliers(df, numeric_columns):
 			outliers[col] = {'count': 0, 'percent': 0}
 	return outliers
 
-def detect_target_leakage(df, target_col):
-	from sklearn.ensemble import RandomForestClassifier
-	from sklearn.metrics import accuracy_score
-	leakage_features = []
-	X = df.drop(columns=[target_col])
-	y = df[target_col]
-	results = []
+def is_regression_target(y):
+	return pd.api.types.is_numeric_dtype(y) and y.nunique() > len(y) * 0.5
+
+def detect_target_leakage(df, target_col, threshold=0.95):
+	"""
+	Score each numeric feature on its own against the target with 3-fold CV
+	(R² for regression, accuracy for classification).
+	Returns {feature: score} for features scoring above threshold.
+	"""
+	from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+	from sklearn.model_selection import cross_val_score
+	data = df.dropna(subset=[target_col])
+	X = data.drop(columns=[target_col]).select_dtypes(include=['int64', 'float64'])
+	y = data[target_col]
+	regression = is_regression_target(y)
+	leakage = {}
 	for col in X.columns:
-		if X[col].dtype in ['int64', 'float64']:
-			try:
-				clf = RandomForestClassifier(n_estimators=50)
-				clf.fit(X[[col]].fillna(0), y)
-				y_pred = clf.predict(X[[col]].fillna(0))
-				if pd.api.types.is_numeric_dtype(y) and y.nunique() > len(y) * 0.5:
-					from sklearn.metrics import r2_score
-					acc = r2_score(y, y_pred)
-				else:
-					acc = accuracy_score(y, y_pred)
-				results.append((col, acc))
-				if acc > 0.95:
-					leakage_features.append(col)
-			except Exception:
-				pass
-	return leakage_features
+		try:
+			if regression:
+				model = RandomForestRegressor(n_estimators=50, random_state=42)
+				score = cross_val_score(model, X[[col]].fillna(0), y, cv=3, scoring='r2').mean()
+			else:
+				model = RandomForestClassifier(n_estimators=50, random_state=42)
+				score = cross_val_score(model, X[[col]].fillna(0), y, cv=3, scoring='accuracy').mean()
+			if score > threshold:
+				leakage[col] = round(float(score), 4)
+		except Exception:
+			pass
+	return leakage
 
 def detect_imbalance(df, target_col):
 	try:
@@ -189,7 +167,7 @@ def run_statistical_diagnostics(df, target_col):
 def get_top_correlations(df, threshold=0.8, top_n=10):
 	if df is None or df.empty:
 		return []
-	corr_matrix = df.corr().abs()
+	corr_matrix = df.corr(numeric_only=True).abs()
 	corr_matrix_values = corr_matrix.where(~np.tril(np.ones(corr_matrix.shape)).astype(bool))
 	top_pairs = (
 		corr_matrix_values.stack()
@@ -289,16 +267,16 @@ def feature_target_association(df, target):
     results = {}
     if target not in df.columns:
         return results
-    y = df[target]
     for col in df.columns:
         if col == target:
             continue
-        x = df[col].dropna()
+        pair = df[[col, target]].dropna()
+        x, y = pair[col], pair[target]
         try:
             if pd.api.types.is_numeric_dtype(x) and pd.api.types.is_numeric_dtype(y):
-                # ANOVA (parametric)
-                stat, p = f_oneway(x, y)
-                test = "ANOVA"
+                # Spearman rank correlation (monotonic association)
+                stat, p = spearmanr(x, y)
+                test = "Spearman"
             elif pd.api.types.is_numeric_dtype(x) and not pd.api.types.is_numeric_dtype(y):
                 # Kruskal–Wallis (nonparametric)
                 groups = [x[y == val] for val in np.unique(y)]
