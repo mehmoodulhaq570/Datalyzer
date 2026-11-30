@@ -534,11 +534,6 @@ def _json_to_df(obj: Any, name: str) -> pd.DataFrame:
 # Cleaning
 # ---------------------------------------------------------------------------
 
-def _is_text(s: pd.Series) -> bool:
-	"""True for text columns: object dtype, and pandas' string dtype (the default for text in pandas 3)."""
-	return pd.api.types.is_object_dtype(s.dtype) or pd.api.types.is_string_dtype(s.dtype)
-
-
 def _clean(df: pd.DataFrame, raw_header, text_mode: bool, info: LoadedData) -> pd.DataFrame:
 	df = df.copy()
 	df = _clean_columns(df, raw_header, info)
@@ -549,7 +544,7 @@ def _clean(df: pd.DataFrame, raw_header, text_mode: bool, info: LoadedData) -> p
 	new_cols = {}
 	for col in df.columns:
 		s = df[col]
-		if not _is_text(s):
+		if s.dtype != object:
 			continue
 		fast = _fast_numeric(s) if text_mode else None
 		if fast is not None:
@@ -563,9 +558,9 @@ def _clean(df: pd.DataFrame, raw_header, text_mode: bool, info: LoadedData) -> p
 			info.warnings.append(
 				f"Column '{col}': {n_lost} value(s) could not be read as numbers and were set to missing."
 			)
-		if _is_text(s) and text_mode:
+		if s.dtype == object and text_mode:
 			s = _maybe_bool(s)
-		if _is_text(s):
+		if s.dtype == object:
 			s = s.where(s.notna(), np.nan)  # one missing marker (JSON null -> NaN, not None)
 		new_cols[col] = s
 	if new_cols:

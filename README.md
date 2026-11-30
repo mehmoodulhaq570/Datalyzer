@@ -331,12 +331,6 @@ For security issues, please see [SECURITY.md](SECURITY.md).
 
 ## 📝 Changelog
 
-### Unreleased
-
-- New `datalyzer.analyze_dataframe(df, targets=...)`: analyse a DataFrame that is already in memory. Same checks as `run_pipeline`, without reading a file, writing reports or caching. Plots are off by default.
-- Works with pandas 3: text columns that use the new string type are cleaned and converted to numbers again.
-- Works with scipy 1.18: the Kolmogorov-Smirnov normality test no longer fails.
-
 ### v0.2.0 (Current)
 
 - New data-understanding layer: column roles and task detection decided once, with overrides

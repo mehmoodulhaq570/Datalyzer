@@ -72,8 +72,7 @@ def normality_tests(values: np.ndarray) -> Dict[str, Any]:
 	x = np.asarray(values, dtype=float)
 	_, shapiro_p = sps.shapiro(x)
 	_, dagostino_p = sps.normaltest(x)
-	# a frozen distribution: kstest(x, "norm", args=...) fails on scipy >= 1.18
-	_, ks_p = sps.kstest(x, sps.norm(loc=x.mean(), scale=x.std(ddof=1)).cdf)
+	_, ks_p = sps.kstest(x, "norm", args=(x.mean(), x.std(ddof=1)))
 	ps = [shapiro_p, dagostino_p, ks_p]
 	return {
 		"skew": fnum(sps.skew(x)),

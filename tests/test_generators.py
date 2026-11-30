@@ -12,7 +12,6 @@ import pandas as pd
 import pytest
 
 from tests import workcases
-from tests.helpers import is_text_dtype
 from tests.workcases import (
 	CASE_NAMES, EXCEL_DATA_SHEET, EXCEL_INFO_SHEET, FORMATS, MESSY_COLUMNS, read_with_pandas,
 )
@@ -111,7 +110,7 @@ def test_integer_grade_target_cardinality():
 def test_categorical_only_has_no_numbers():
 	c = workcases.categorical_only()
 	for col in c.df.columns:
-		assert is_text_dtype(c.df[col].dtype), col
+		assert c.df[col].dtype == object, col
 		assert c.df[col].nunique() >= 3, col  # never boolean-like
 	assert c.df["label"].nunique() == 3
 
@@ -122,7 +121,7 @@ def test_mixed_roles_columns(tmp_path):
 	n = len(df)
 	assert df["customer_id"].is_unique
 	assert pd.to_datetime(df["signup_date"], format="%Y-%m-%d").notna().all()
-	assert is_text_dtype(df["signup_date"].dtype)  # strings, not datetime dtype
+	assert df["signup_date"].dtype == object  # strings, not datetime dtype
 	assert df["is_active"].dtype == bool
 	assert df["city"].nunique() == 5
 	assert df["comment"].str.len().mean() > 40
@@ -166,7 +165,7 @@ def test_numbers_as_text_strings(tmp_path):
 	back = read_with_pandas(c.write(tmp_path), "csv")
 	# pandas alone does not parse these: the loader has to
 	for col in ("revenue", "price", "growth"):
-		assert is_text_dtype(back[col].dtype), col
+		assert back[col].dtype == object, col
 	assert back["revenue"].iloc[0] == c.df["revenue"].iloc[0]
 
 

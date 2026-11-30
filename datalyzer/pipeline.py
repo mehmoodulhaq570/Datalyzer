@@ -18,7 +18,6 @@ import glob
 import hashlib
 import os
 import pickle
-import tempfile
 import time
 import warnings
 from datetime import datetime
@@ -32,10 +31,9 @@ from datalyzer.contracts import (
 	AnalysisSpec,
 	Results,
 	RunOptions,
-	SchemaOverrides,
 )
 
-__all__ = ["run_pipeline", "analyze_dataframe", "plan_analyses", "cache_key", "RunOptions", "Results"]
+__all__ = ["run_pipeline", "plan_analyses", "cache_key", "RunOptions", "Results"]
 
 # Bump when the shape of cached Results changes so stale caches are ignored.
 CACHE_VERSION = 1
@@ -76,7 +74,34 @@ def run_pipeline(options: RunOptions, on_step: StepCallback = None) -> Results:
 	step("Loading data")
 	loaded = loader.load_data(options.path, options.load)
 
-	results = _analyze(loaded.df, options, _source_dict(loaded), output_dir, plots_dir, step)
+	from datalyzer import schema as schema_mod
+	step("Understanding columns")
+	sch = schema_mod.infer_schema(loaded.df, options.targets, options.overrides)
+	df = schema_mod.apply_schema(loaded.df, sch)
+
+	results = Results(source=_source_dict(loaded), schema=sch)
+	results.source.setdefault("pipeline_warnings", [])
+
+	ctx = AnalysisContext(output_dir=output_dir, plots_dir=plots_dir, make_plots=bool(options.plots))
+	from datalyzer import analyses
+	for spec, target, skipped in plan_analyses(analyses.get_analyses(), sch, options):
+		if skipped is not None:
+			results.add(skipped)
+			continue
+		step(spec.title if target is None else "{} [{}]".format(spec.title, target))
+		results.add(_run_one(spec, df, sch, target, ctx))
+
+	from datalyzer import advisor
+	step("Building recommendations")
+	try:
+		findings, score = advisor.advise(results)
+		results.findings = list(findings or [])
+		results.readiness_score = score
+	except Exception as e:  # advice is optional; keep the analyses
+		results.source["pipeline_warnings"].append(
+			"Advisor failed: {}: {}".format(type(e).__name__, e))
+
+	results.timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 	if options.report:
 		step("Writing reports")
 		_write_reports(results, output_dir)
@@ -89,45 +114,6 @@ def run_pipeline(options: RunOptions, on_step: StepCallback = None) -> Results:
 
 
 PlanStep = Tuple[AnalysisSpec, Optional[str], Optional[AnalysisResult]]
-
-
-def analyze_dataframe(
-	df: Any,
-	targets: Optional[List[str]] = None,
-	overrides: Optional[SchemaOverrides] = None,
-	*,
-	stats: bool = True,
-	outliers: bool = True,
-	leakage: bool = True,
-	imbalance: bool = True,
-	plots: bool = False,
-	output_dir: Optional[str] = None,
-	on_step: StepCallback = None,
-) -> Results:
-	"""Analyse a DataFrame that is already in memory and return the collected Results.
-
-	Same stages as `run_pipeline` (understand, analyse, advise) without loading a
-	file, writing reports or caching. Plots are off by default. Analyses that write
-	files (plots, the covariance CSV) use `output_dir`; a temporary folder is used
-	when it is None. The caller's DataFrame is never modified.
-	"""
-	start = time.time()
-	step = _step_fn(on_step)
-	os.environ.setdefault("MPLBACKEND", "Agg")
-	output_dir = output_dir or tempfile.mkdtemp(prefix="datalyzer_")
-	plots_dir = os.path.join(output_dir, "plots")
-	os.makedirs(plots_dir, exist_ok=True)
-
-	options = RunOptions(
-		path="", targets=list(targets or []), output_dir=output_dir,
-		stats=stats, outliers=outliers, leakage=leakage, imbalance=imbalance, plots=plots,
-		report=False, overrides=overrides or SchemaOverrides(), use_cache=False,
-	)
-	source = {"path": None, "file_format": "dataframe", "warnings": []}
-	results = _analyze(df, options, source, output_dir, plots_dir, step)
-	results.runtime_seconds = round(time.time() - start, 3)
-	results.source["from_cache"] = False
-	return results
 
 
 def plan_analyses(specs: List[AnalysisSpec], schema: Any, options: RunOptions) -> List[PlanStep]:
@@ -193,40 +179,6 @@ def _step_fn(on_step: StepCallback) -> Callable[[str], None]:
 			except Exception:
 				pass  # a broken progress UI must not stop the analysis
 	return step
-
-
-def _analyze(raw_df: Any, options: RunOptions, source: Dict[str, Any], output_dir: str,
-             plots_dir: str, step: Callable[[str], None]) -> Results:
-	"""UNDERSTAND -> ANALYZE -> ADVISE on a loaded DataFrame. Shared by both public entry points."""
-	from datalyzer import schema as schema_mod
-	step("Understanding columns")
-	sch = schema_mod.infer_schema(raw_df, options.targets, options.overrides)
-	df = schema_mod.apply_schema(raw_df, sch)
-
-	results = Results(source=source, schema=sch)
-	results.source.setdefault("pipeline_warnings", [])
-
-	ctx = AnalysisContext(output_dir=output_dir, plots_dir=plots_dir, make_plots=bool(options.plots))
-	from datalyzer import analyses
-	for spec, target, skipped in plan_analyses(analyses.get_analyses(), sch, options):
-		if skipped is not None:
-			results.add(skipped)
-			continue
-		step(spec.title if target is None else "{} [{}]".format(spec.title, target))
-		results.add(_run_one(spec, df, sch, target, ctx))
-
-	from datalyzer import advisor
-	step("Building recommendations")
-	try:
-		findings, score = advisor.advise(results)
-		results.findings = list(findings or [])
-		results.readiness_score = score
-	except Exception as e:  # advice is optional; keep the analyses
-		results.source["pipeline_warnings"].append(
-			"Advisor failed: {}: {}".format(type(e).__name__, e))
-
-	results.timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-	return results
 
 
 def _run_one(spec: AnalysisSpec, df: Any, schema: Any, target: Optional[str], ctx: AnalysisContext) -> AnalysisResult:

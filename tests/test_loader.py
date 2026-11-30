@@ -6,7 +6,6 @@ import pytest
 
 from datalyzer.contracts import LoadOptions
 from datalyzer.loader import DataLoadError, list_sheets, load_data
-from tests.helpers import is_text_dtype
 
 
 def _write(path, text, encoding="utf-8"):
@@ -225,7 +224,7 @@ def test_numeric_text_conversion(tmp_path):
 	assert df["eu"].tolist() == [1234.5, 2.25, 10.0]
 	assert df["plain"].tolist() == [7, 8, 9]
 	assert df["ids"].tolist() == ["00123", "00456", "00789"]
-	assert is_text_dtype(df["date"].dtype)
+	assert df["date"].dtype == object
 	assert set(ld.converted_columns) == {"thousands", "money", "pct", "eu"}
 	assert pd.api.types.is_numeric_dtype(df["money"])
 
@@ -244,7 +243,7 @@ def test_not_numeric_enough(tmp_path):
 	values = ["%d" % i for i in range(10)] + ["x%d" % i for i in range(5)]
 	path = _write(tmp_path / "t.csv", "p\n" + "\n".join(values) + "\n")
 	ld = load_data(path)
-	assert is_text_dtype(ld.df["p"].dtype)
+	assert ld.df["p"].dtype == object
 	assert ld.converted_columns == []
 
 
