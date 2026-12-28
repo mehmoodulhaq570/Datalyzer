@@ -49,7 +49,7 @@ where = ["."]
 include = ["datalyzer*"]
 
 [tool.setuptools.package-data]
-datalyzer = ["templates/*.html"]
+datalyzer = ["templates/*.html", "templates/*.css", "templates/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

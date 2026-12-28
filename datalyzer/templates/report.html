@@ -1,253 +1,165 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Smart Datalyzer Report — {{ file_name }}</title>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{ file_name }}, Smart Datalyzer report</title>
 <style>
-  :root {
-    --bg: #f8f9fa; --card: #ffffff; --text: #222; --muted: #666; --border: #d0d7d4;
-    --accent: #1b5e20; --accent-soft: #e8f5e9; --head: #e0f2f1; --stripe: #f7faf8; --hover: #f1f8e9;
-    --h2-bg: #ecf0f1; --h2-text: #2c3e50;
-    --crit: #b71c1c; --crit-bg: #fdecea; --warn: #8a5300; --warn-bg: #fff4e0;
-    --info: #0d47a1; --info-bg: #e8f0fe; --good: #1b5e20; --good-bg: #e8f5e9;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #15191a; --card: #1f2526; --text: #e4e8e6; --muted: #9aa5a1; --border: #3a4442;
-      --accent: #81c784; --accent-soft: #233227; --head: #253634; --stripe: #232a2b; --hover: #2a3530;
-      --h2-bg: #262e30; --h2-text: #dce3e1;
-      --crit: #ff8a80; --crit-bg: #3b2222; --warn: #ffcc80; --warn-bg: #3a2f1c;
-      --info: #90caf9; --info-bg: #1d2a3a; --good: #a5d6a7; --good-bg: #1f3323;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    font-family: "Times New Roman", Times, serif; background: var(--bg); color: var(--text);
-    margin: 0; padding: 16px; line-height: 1.45;
-  }
-  .container { max-width: 1200px; margin: 0 auto; }
-  h1 { color: var(--accent); margin: 0 0 6px; }
-  h2 {
-    color: var(--h2-text); background: var(--h2-bg); border-left: 6px solid var(--accent);
-    padding: 6px 12px; border-radius: 4px; margin: 36px 0 12px;
-  }
-  h3 { color: var(--accent); margin: 0 0 8px; }
-  h4 { margin: 16px 0 6px; }
-  .card {
-    background: var(--card); border-radius: 10px; box-shadow: 0 3px 8px rgba(0,0,0,.1);
-    padding: 18px 20px; margin-top: 18px;
-  }
-  .muted, .note { color: var(--muted); }
-  .note { font-size: 13px; font-style: italic; margin: 4px 0; }
-  header.card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
-  .meta { margin: 2px 0; }
-  .score {
-    min-width: 150px; text-align: center; border-radius: 14px; padding: 14px 18px; color: #fff;
-  }
-  .score .value { font-size: 48px; font-weight: bold; line-height: 1; }
-  .score .label { font-size: 14px; letter-spacing: .5px; }
-  .score.good { background: #2e7d32; } .score.fair { background: #ef8f00; }
-  .score.poor { background: #c62828; } .score.none { background: #78909c; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-  .chip {
-    display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 13px;
-    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--border);
-  }
-  .chip.target { background: var(--info-bg); color: var(--info); }
-  .chip.override { background: var(--warn-bg); color: var(--warn); }
-  .finding { border-left: 5px solid; border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
-  .finding p { margin: 2px 0; }
-  .finding .rec { color: var(--muted); }
-  .finding.critical { border-color: var(--crit); background: var(--crit-bg); }
-  .finding.warning { border-color: var(--warn); background: var(--warn-bg); }
-  .finding.info { border-color: var(--info); background: var(--info-bg); }
-  .sev-critical { color: var(--crit); } .sev-warning { color: var(--warn); } .sev-info { color: var(--info); }
-  .table-wrap { overflow-x: auto; margin: 10px 0; }
-  table { border-collapse: collapse; width: 100%; font-size: 15px; }
-  th, td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; vertical-align: top; }
-  th { background: var(--head); font-weight: bold; }
-  tr:nth-child(even) td { background: var(--stripe); }
-  tr:hover td { background: var(--hover); }
-  tr.warn td { background: var(--warn-bg); }
-  tr.bad td { background: var(--crit-bg); font-weight: bold; }
-  tr.good td { color: var(--good); }
-  tr.target-row td { background: var(--info-bg); }
-  caption { text-align: left; font-weight: bold; padding: 4px 0; }
-  dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0; }
-  dl.kv dt { font-weight: bold; } dl.kv dd { margin: 0; }
-  .plot-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
-  .plot-gallery figure { margin: 0; }
-  .plot-gallery img { width: 100%; height: auto; border-radius: 8px; box-shadow: 0 3px 8px rgba(0,0,0,.12); background: #fff; }
-  .plot-gallery figcaption { font-size: 12px; color: var(--muted); word-break: break-all; }
-  a { color: var(--info); }
-  footer { text-align: center; margin: 40px 0 10px; font-size: 14px; color: var(--muted); }
-  @media (max-width: 600px) {
-    body { padding: 10px; } .score .value { font-size: 36px; } table { font-size: 13px; }
-    dl.kv { grid-template-columns: 1fr; } dl.kv dd { margin-bottom: 6px; }
-  }
+{% if font %}
+@font-face{font-family:Archivo;src:url(data:font/woff2;base64,{{ font }}) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-style:normal;font-display:swap}
+{% endif %}
+{% include "report.css" %}
 </style>
 </head>
-{% macro render_table(table) -%}
-<div class="table-wrap">
-  <table>
-    {% if table.caption %}<caption>{{ table.caption }}</caption>{% endif %}
-    <thead><tr>{% for h in table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
-    <tbody>
-      {% for row in table.rows %}<tr{% if row.cls %} class="{{ row.cls }}"{% endif %}>{% for c in row.cells %}<td>{{ c }}</td>{% endfor %}</tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% if table.more %}<p class="note">… {{ table.more }} more rows not shown (see summary.json).</p>{% endif %}
-</div>
-{%- endmacro %}
-{% macro render_card(card) -%}
-<div class="card" id="{{ card.name }}{% if card.target %}-{{ card.target }}{% endif %}">
-  <h3>{{ card.title }}</h3>
-  {% for n in card.notes %}<p class="note">{{ n }}</p>{% endfor %}
-  {% if card.kv %}
-  <dl class="kv">{% for k, v in card.kv %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
-  {% endif %}
-  {% for t in card.texts %}<p>{{ t }}</p>{% endfor %}
-  {% for link in card.links %}<p><a href="{{ link.href }}">{{ link.text }}</a> <span class="muted">({{ link.href }})</span></p>{% endfor %}
-  {% for table in card.tables %}{{ render_table(table) }}{% endfor %}
-  {% if card.plots %}
-  <div class="plot-gallery">
-    {% for p in card.plots %}<figure><img src="{{ p.src }}" alt="{{ p.alt }}" loading="lazy" /><figcaption>{{ p.alt }}</figcaption></figure>{% endfor %}
-  </div>
-  {% endif %}
-</div>
-{%- endmacro %}
+{% macro table(t) %}
+{% if t.rows %}
+<div class="scroll" tabindex="0" role="group" aria-label="{{ t.caption or t.headers|join(', ') }}"><table class="tt">
+{% if t.caption %}<caption>{{ t.caption }}</caption>{% endif %}
+<thead><tr>{% for h in t.headers %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in t.rows %}
+<tr{% if row.cls %} class="{{ row.cls }}"{% endif %}>{% for c in row.cells %}<td>{{ c }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody></table></div>
+{% if t.more %}<p class="s m">{{ t.more }} more rows not shown. They are in summary.json.</p>{% endif %}
+{% endif %}
+{% endmacro %}
+{% macro result(card) %}
+<details><summary>{{ card.title }}</summary><div class="in">
+{% for n in card.notes %}<p class="s m">{{ n }}</p>{% endfor %}
+{% for t in card.texts %}<p>{{ t }}</p>{% endfor %}
+{% if card.kv %}<dl class="kv">{% for k, v in card.kv %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>{% endif %}
+{% for link in card.links %}<p><a href="{{ link.href }}">{{ link.text }}</a></p>{% endfor %}
+{% for t in card.tables %}{{ table(t) }}{% endfor %}
+{% if card.plots %}<p>Image files: {% for p in card.plots %}<a href="{{ p.href }}">{{ p.text }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</div></details>
+{% endmacro %}
+{% macro fix(f) %}
+<div><h3>{{ f.html }}</h3><p>{{ f.text }}</p>{% if f.for %}<p class="s">{{ f.for }}</p>{% endif %}</div>
+{% endmacro %}
+{% macro others(items) %}
+<dl class="also s">{% for o in items %}<div><dt>{{ o.label }}</dt><dd>{{ o.text }}</dd></div>{% endfor %}</dl>
+{% endmacro %}
 <body>
-<div class="container">
-
-  <header class="card">
-    <div>
-      <h1>Smart Datalyzer Report</h1>
-      <p class="meta"><strong>File:</strong> {{ file_name }}{% if path and path != file_name %} <span class="muted">({{ path }})</span>{% endif %}</p>
-      {% if timestamp %}<p class="meta"><strong>Generated:</strong> {{ timestamp }}{% if runtime %} <span class="muted">in {{ runtime }}</span>{% endif %}</p>{% endif %}
-      <p class="meta"><strong>Size:</strong> {{ n_rows }} rows × {{ n_cols }} columns</p>
-      {% if targets %}<p class="meta"><strong>Targets:</strong>
-        {% for t in targets %}<span class="chip target">{{ t.name }} · {{ t.task }}</span> {% endfor %}</p>
-      {% else %}<p class="meta"><strong>Mode:</strong> profiling only (no target)</p>{% endif %}
-    </div>
-    <div class="score {{ score_class }}" title="ML readiness score">
-      <div class="value">{% if score is not none %}{{ score }}{% else %}—{% endif %}</div>
-      <div class="label">ML readiness / 100</div>
-    </div>
-  </header>
-
-  <section id="findings">
-    <h2>Findings &amp; Recommendations</h2>
-    <div class="card">
-      {% if finding_groups %}
-        {% for group in finding_groups %}
-        <h3 class="sev-{{ group.severity }}">{{ group.label }} ({{ group.findings|length }})</h3>
-        {% for f in group.findings %}
-        <div class="finding {{ group.severity }}">
-          <p>{% if f.target %}<span class="chip target">{{ f.target }}</span> {% endif %}{{ f.message }}</p>
-          <p class="rec">&rarr; {{ f.recommendation }}</p>
-        </div>
-        {% endfor %}
-        {% endfor %}
-      {% else %}
-        <p>No issues found.</p>
-      {% endif %}
-    </div>
-  </section>
-
-  <section id="data-understanding">
-    <h2>Data Understanding</h2>
-    <div class="card">
-      {% if role_counts %}
-      <div class="chips">{% for role, n in role_counts %}<span class="chip">{{ role }}: {{ n }}</span>{% endfor %}</div>
-      {% endif %}
-      {% for t in targets %}
-      <p><span class="chip target">target</span> <strong>{{ t.name }}</strong> — {{ t.task }}{% if t.overridden %} <span class="chip override">overridden</span>{% endif %}: {{ t.reason }}</p>
-      {% endfor %}
-      {% if columns %}
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Column</th><th>Role</th><th>dtype</th><th>Unique</th><th>Missing %</th><th>Reason</th></tr></thead>
-          <tbody>
-          {% for c in columns %}
-            <tr{% if c.is_target %} class="target-row"{% endif %}>
-              <td>{{ c.name }}{% if c.is_target %} <span class="chip target">target</span>{% endif %}{% if c.overridden %} <span class="chip override">override</span>{% endif %}</td>
-              <td>{{ c.role }}</td><td>{{ c.dtype }}</td><td>{{ c.unique }}</td><td>{{ c.missing }}</td><td>{{ c.reason }}</td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% else %}
-      <p class="muted">No columns.</p>
-      {% endif %}
-      {% if ignored %}<p><strong>Ignored columns:</strong> {{ ignored|join(", ") }}</p>{% endif %}
-      {% for w in schema_warnings %}<p class="sev-warning">⚠ {{ w }}</p>{% endfor %}
-    </div>
-  </section>
-
-  {% if source_rows or source_warnings or renamed or converted %}
-  <section id="source">
-    <h2>Source Details</h2>
-    <div class="card">
-      {% if source_rows %}<dl class="kv">{% for k, v in source_rows %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>{% endif %}
-      {% if converted %}<p><strong>Text columns converted to numbers:</strong> {{ converted|join(", ") }}</p>{% endif %}
-      {% if renamed %}
-      <h4>Renamed columns</h4>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Original</th><th>Cleaned</th></tr></thead>
-        <tbody>{% for a, b in renamed %}<tr><td>{{ a }}</td><td>{{ b }}</td></tr>{% endfor %}</tbody>
-      </table></div>
-      {% endif %}
-      {% if source_warnings %}
-      <h4>Loader warnings</h4>
-      <ul>{% for w in source_warnings %}<li>{{ w }}</li>{% endfor %}</ul>
-      {% endif %}
-    </div>
-  </section>
-  {% endif %}
-
-  {% if dataset_cards %}
-  <section id="dataset-analyses">
-    <h2>Dataset Analyses</h2>
-    {% for card in dataset_cards %}{{ render_card(card) }}{% endfor %}
-  </section>
-  {% endif %}
-
-  {% for section in target_sections %}
-  <section class="target-section" id="target-{{ loop.index }}">
-    <h2>Target: {{ section.name }}</h2>
-    {% if section.info %}
-    <div class="card">
-      <p><strong>Task:</strong> {{ section.info.task }}{% if section.info.overridden %} <span class="chip override">overridden</span>{% endif %} — {{ section.info.reason }}</p>
-      <p class="muted">Missing target values: {{ section.info.n_missing }}{% if section.info.n_classes != "—" %} · Classes: {{ section.info.n_classes }}{% endif %}</p>
-    </div>
-    {% endif %}
-    {% for card in section.cards %}{{ render_card(card) }}{% endfor %}
-    {% if not section.cards %}<div class="card"><p class="muted">No target analyses completed for this target.</p></div>{% endif %}
-  </section>
-  {% endfor %}
-
-  {% if not_ok %}
-  <section id="skipped">
-    <h2>Skipped &amp; Failed Analyses</h2>
-    <div class="card">
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Analysis</th><th>Target</th><th>Status</th><th>Reason</th></tr></thead>
-          <tbody>
-          {% for r in not_ok %}
-            <tr{% if r.status == "failed" %} class="bad"{% endif %}><td>{{ r.title }}</td><td>{{ r.target }}</td><td>{{ r.status }}</td><td>{{ r.reason }}</td></tr>
-          {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-  {% endif %}
-
-  <footer>Generated by Smart Datalyzer{% if timestamp %} · {{ timestamp }}{% endif %}</footer>
+<main>
+{% for t in heroes %}
+{% set first = loop.first %}
+{% set h = "h2" if first else "h3" %}
+<section class="field"><div class="w">
+{% if first %}<p class="s">{{ file_name }}, {{ size }}</p>{% endif %}
+<div class="head">
+<{{ "h1" if first else "h2" }} class="h1{% if t.long %} long{% endif %}">{{ t.headline }}</{{ "h1" if first else "h2" }}>
+<div class="score"><p>{% if t.detail_bold %}<strong>{{ t.detail_bold }}</strong>{% endif %}{{ t.detail }}</p>
+{% if t.meter %}<div class="meter" role="img" aria-label="{{ t.meter_label }}"><i style="width:{{ '%.2f'|format(t.meter.value * 100) }}%"></i></div>
+<span class="s"><span>{{ t.meter.left }}</span><span>{{ t.meter.right }}</span></span>{% endif %}
+</div></div>
+{% if t.picture %}
+<div class="key s"><span>{{ t.picture.lead }} <strong>{{ t.picture.column }}</strong></span>{% for k in t.picture.legend %}<span><i class="{{ k.cls or 'k%d'|format(k.k) }}"></i>{{ k.text }}</span>{% endfor %}</div>
+{% if t.picture.kind == "alone" %}<div class="alone">{{ t.picture.html }}</div>{% else %}{{ t.picture.html }}{% endif %}
+{% endif %}
+{% set own_panel = t.others and t.charts|length < 2 and t.ranks %}
+{% if t.ranks or t.others %}
+<div class="three n{{ (1 if t.ranks or t.others else 0) + t.charts|length + (1 if own_panel else 0) }}">
+{% if t.ranks %}
+<div><{{ h }} class="h3">What the prediction depends on</{{ h }}><p class="s">{{ t.unit }}</p>
+<ol class="rank">{% for r in t.ranks %}<li{% if r.long %} class="lg"{% endif %}><span>{{ r.name }}</span><span><b style="width:{{ r.width }}%"></b></span><span class="v">{{ r.points }}</span>{% if r.also %}<em class="s" title="{{ r.copies }}">{{ r.also }}</em>{% endif %}</li>{% endfor %}</ol>
+{% if t.more_ranks %}<p class="s">{{ t.more_ranks }} more under All test results</p>{% endif %}
+{% if t.others and not own_panel %}{{ others(t.others) }}{% endif %}
 </div>
+{% endif %}
+{% for c in t.charts %}
+<div><{{ h }} class="h3">{{ c.name }}</{{ h }}><p class="s">{{ c.text }}</p>{{ c.html }}</div>
+{% endfor %}
+{% if own_panel or not t.ranks %}
+<div><{{ h }} class="h3">{{ "The other columns" if t.ranks else "What was tested" }}</{{ h }}>{{ others(t.others) }}</div>
+{% endif %}
+</div>
+{% endif %}
+</div></section>
+{% endfor %}
+{% if plain %}
+<section class="field"><div class="w">
+<p class="s">{{ file_name }}, {{ size }}</p>
+<div class="head"><h1 class="h1{% if plain.long %} long{% endif %}">{{ plain.headline }}</h1>
+<div class="score"><p>To see whether a column can be predicted, and from what, name it:<code>{{ plain.command }} <span>--target column</span></code></p></div></div>
+{% if plain.facts %}<div class="three n{{ plain.facts|length }}">{% for k, v in plain.facts %}<div><h2 class="h3">{{ k }}</h2><p class="s">{{ v }}</p></div>{% endfor %}</div>{% endif %}
+</div></section>
+{% endif %}
+
+{% if fixes.first %}
+<section class="sun"><div class="w"><h2>{{ fixes.title }}</h2>
+<div class="fixes n{{ fixes.first|length }}">{% for f in fixes.first %}{{ fix(f) }}{% endfor %}</div>
+{% if fixes.rest %}<details><summary>{{ fixes.rest|length }} more to fix</summary><div class="fixes">{% for f in fixes.rest %}{{ fix(f) }}{% endfor %}</div></details>{% endif %}
+</div></section>
+{% elif not plain %}
+<div class="calm"><div class="w"><p>{{ fixes.calm }}</p></div></div>
+{% endif %}
+
+{% if grid %}
+<section class="white"><div class="w"><h2>{{ grid.title }}</h2>
+<p class="m">Bars count rows.{% for x in grid.text %} {{ x }}{% endfor %}{% for n in grid.notes %} {{ n }}{% endfor %} If a type is wrong, run the command again with <code>--type column=type</code>.</p>
+<div class="grid">{% for c in grid.cards %}
+<article class="c"><header><h3>{{ c.name }}</h3>{% if c.tag %}<span class="tag" title="{{ c.tag_title }}">{{ c.tag }}</span>{% endif %}</header><p class="s m">{{ c.type }}</p><div class="pic">{{ c.chart }}</div><p class="s">{{ c.facts }}</p></article>
+{% endfor %}</div></div></section>
+{% endif %}
+
+<section class="foot{% if heat and heat.wide %} wide{% endif %}"><div class="w">
+{% if heat %}
+<div><h2{% if heat.long %} class="long"{% endif %}>{{ heat.title }}</h2><p class="m">1 means two numbers always rise together, 0 means no relation, and &minus;1 means one falls as the other rises.{% if heat.more %} {{ heat.more }}{% endif %}</p>{{ heat.html }}</div>
+{% else %}
+<div><h2>Details</h2><p class="m">How the numbers were worked out, the result of every test, and how the file was read.</p></div>
+{% endif %}
+<div class="dl">
+{% if method %}
+<details open><summary>How this was worked out</summary><div class="in">
+{% for m in method %}{% if method|length > 1 %}<h3>{{ m.name }}</h3>{% endif %}{% for p in m.lines %}<p>{{ p }}</p>{% endfor %}{% endfor %}
+{% if score is not none %}<p>Readiness score: {{ score }} of 100. It only counts the problems listed under All findings.</p>{% endif %}
+</div></details>
+{% endif %}
+<details><summary>All findings ({{ n_findings }})</summary><div class="in">
+{% for g in finding_groups %}
+<h3>{{ g.label }} ({{ g.findings|length }})</h3><ul>{% for f in g.findings %}<li>{% if f.target %}<strong>{{ f.target }}:</strong> {% endif %}{{ f.message }} {{ f.recommendation }}</li>{% endfor %}</ul>
+{% else %}<p>No issues found.</p>{% endfor %}
+{% if not method and score is not none %}<p>Readiness score: {{ score }} of 100. It only counts the problems listed here.</p>{% endif %}
+</div></details>
+{% if not_ok %}
+<details><summary>Tests that did not run ({{ not_ok|length }})</summary><div class="in"><ul>
+{% for r in not_ok %}<li><strong>{{ r.title }}</strong>{% if r.target != "-" %} for {{ r.target }}{% endif %} {{ "failed" if r.status == "failed" else "was skipped" }}: {{ r.reason }}</li>{% endfor %}
+</ul></div></details>
+{% endif %}
+</div>
+<div class="dl all">
+{% if dataset_cards or target_sections %}
+<details><summary>All test results</summary><div class="in">
+{% if plot_folders %}<p>Image files of the charts: {% for f in plot_folders %}<a href="{{ f }}/">{{ f }}</a>{% if not loop.last %}, {% endif %}{% endfor %}. They are separate files beside this report.</p>{% endif %}
+{% if dataset_cards %}<h3>The whole file</h3><div>{% for c in dataset_cards %}{{ result(c) }}{% endfor %}</div>{% endif %}
+{% for s in target_sections %}
+<h3>Tests for {{ s.name }}</h3>
+{% if s.info %}<p class="s m">{{ s.info.task|capitalize }}{% if s.info.overridden %}, set by you{% endif %}: {{ s.info.reason }}. Missing values: {{ s.info.n_missing }}.{% if s.info.n_classes != "-" %} Classes: {{ s.info.n_classes }}.{% endif %}</p>{% endif %}
+<div>{% for c in s.cards %}{{ result(c) }}{% else %}<p>No tests finished for this column.</p>{% endfor %}</div>
+{% endfor %}
+</div></details>
+{% endif %}
+<details><summary>How the file was read</summary><div class="in">
+{% if source_rows %}<dl class="kv">{% for k, v in source_rows %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>{% endif %}
+{% if source_warnings or schema_warnings %}<h3>Warnings</h3><ul>{% for x in source_warnings + schema_warnings %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+{% if converted %}<p>Text turned into numbers: {{ converted|join(", ") }}</p>{% endif %}
+{% if ignored %}<p>Ignored columns: {{ ignored|join(", ") }}</p>{% endif %}
+{% if renamed %}<h3>Renamed columns</h3>
+<div class="scroll" tabindex="0" role="group" aria-label="Renamed columns"><table class="tt"><thead><tr><th scope="col">In the file</th><th scope="col">In this report</th></tr></thead><tbody>{% for a, b in renamed %}<tr><td>{{ a }}</td><td>{{ b }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if columns %}<h3>Type of each column</h3>
+<p class="s m">{% for role, n in role_counts %}{{ n }} {{ role }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+<div class="scroll" tabindex="0" role="group" aria-label="Type of each column"><table class="tt"><thead><tr><th scope="col">Column</th><th scope="col">Used as</th><th scope="col">Stored as</th><th scope="col">Different values</th><th scope="col">Missing</th><th scope="col">Why</th></tr></thead><tbody>
+{% for c in columns %}
+<tr><td>{{ c.name }}{% if c.is_target %} (to predict){% endif %}</td><td>{{ c.role }}{% if c.overridden %} (set by you){% endif %}</td><td>{{ c.dtype }}</td><td>{{ c.unique }}</td><td>{{ c.missing }}</td><td>{{ c.reason }}</td></tr>
+{% endfor %}
+</tbody></table></div>{% endif %}
+</div></details>
+</div>
+<p class="s m made">Made with Smart Datalyzer{% if made %} on {{ made }}{% endif %}{% if runtime %}, in {{ runtime }}{% endif %}.</p>
+</div></section>
+</main>
 </body>
 </html>
