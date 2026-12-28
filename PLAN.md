@@ -1,8 +1,8 @@
 # Plan: correct charts, simpler flow, new frontend
 
-Status: waiting for approval. No product code has been changed yet.
+Status: approved on 2026-12-28. Being built.
 Decided: command line only, no browser app.
-The mockup is in `docs/mockup.html`.
+The mockup is in `docs/mockup.html`. The plan was corrected after a second review on 18 public datasets, see "Second review".
 
 ## Summary
 
@@ -70,6 +70,42 @@ One combined chart per column replaces the histogram, box, violin and QQ images.
 | Python version | Claims 3.8+, only tested on 3.11 and 3.13 | Claim only what the automatic checks cover |
 | Release | PyPI had 0.1.1, the repo is at 0.2.0 | Release 0.3.0 at the end. You publish it, since it needs your PyPI account |
 
+## Second review
+
+I ran 0.2.0 on 18 public datasets (Titanic, penguins, diamonds, taxis, breast cancer and others). Nothing crashed, but several answers were wrong, and the first version of this plan would not have fixed all of them.
+
+### Product view
+
+The vision in the README is "is my data ready for a model, with minimal effort". The report must therefore be right without the user knowing statistics.
+
+| Found | Correction |
+|---|---|
+| Titanic: `alive` is the answer under another name. With it in the model, all real causes score 0 | Columns that give away the answer are left out of the test model, and removing them is the first fix. `--keep column` puts one back |
+| Sea ice: a normal date is flagged as giving away the answer | Dates are never flagged. The report says instead that predicting the future is harder than this test |
+| Breast cancer: 30 columns measure similar things, so each looks unimportant alone | Near-copies are tested together as one group |
+| "No clear link" was used for columns that are linked but repeat another one | Three groups: matters, repeats another column, no clear link |
+| Exercise: a repeated person `id` ranks first | Columns named as an ID are treated as IDs even when values repeat |
+| "69% right" means nothing for a price | For numbers: "off by 2.1 on average, guessing is off by 6.5" |
+| The README promises images good enough for publications | Keep them, corrected, with the existing `--plots` option |
+
+### Software view
+
+- The report needs no script at all. Charts are plain HTML, CSS and SVG made in Python, so they can be tested in Python, printed, and cannot run code from a data file.
+- The terminal and the report take their sentences from one new module, `story.py`, so they cannot disagree.
+- The old PDF converter cannot draw the new design. `--pdf` uses Chrome or Edge if installed, and says so if not.
+- The Python API and `summary.json` keep their names. New keys are added.
+
+### Engineering view
+
+- The test model uses at most 10,000 rows. This is what makes large files fast (diamonds took 36 s without images).
+- Only images the tool wrote itself are ever deleted. It keeps a list of them.
+- `requires-python` becomes 3.9, checked on 3.9 and on the newest version.
+
+### Design view
+
+- The report must also work for: no target, several targets, more than two classes, a number target, 60+ columns and very long column names.
+- With no target, the top says what to fix and how to add a target.
+
 ## New flow
 
 1. Run one command with the file and what you want to predict.
@@ -99,14 +135,14 @@ Report saved: reports/report.html
 - **Spelling mistakes stop the run:** "no column named chrun. Did you mean churn?"
 - **One option for column types:** `--type support_calls=number --type region=ignore` replaces the six separate options.
 - **Report in one file:** charts are inside `report.html`, so it can be emailed.
-- **Report design:** cobalt blue and yellow, with one picture at the top where each dot is a row of the file. Below it: what the prediction depends on, what to fix, and a small chart for every column with no clicking. Files over about 3,000 rows use one dot for several rows, and the report says how many. When the target is a number, the picture shows its spread in each group instead.
+- **Report design:** cobalt blue and yellow, with one picture at the top where each dot is a row of the file. Below it: what the prediction depends on, what to fix, and a small chart for every column with no clicking. Files over about 1,600 rows use one dot for several rows, and the report says how many. When the target is a number, the picture shows its spread in each group instead.
 - **Terminal colours and bars** fall back to plain text when the terminal cannot show them.
 - **Technical results** such as VIF and normality move to a closed "All test results" section.
 - **Old commands keep working**, such as `smart-datalyzer churn.csv churn`. `--details` prints everything.
 
 ## Build steps
 
-Each step is its own pull request, and the tests must pass before the next one starts.
+The steps are built at the same time in separate git worktrees on top of shared interfaces, then merged and tested together.
 
 **Step 1. Safety and bugs**
 - Fix bugs 1, 3, 5, 6, 7, 8 and 11, each with a test that fails first.
@@ -119,8 +155,8 @@ Each step is its own pull request, and the tests must pass before the next one s
 - Done when: random columns never rank as important in the known-answer datasets.
 
 **Step 3. New charts and report**
-- Chart data is worked out once in Python. A small script draws it, with no outside library.
-- New single-file report using the approved design (bug 9). PNG files only with `--png`.
+- Chart data is worked out once in Python and drawn as HTML and SVG, with no script.
+- New single-file report using the approved design (bug 9). PNG files only with `--plots`.
 - Done when: the report opens from an email attachment and matches the mockup in light, dark and phone sizes, works without internet, and passes the automatic accessibility check.
 
 **Step 4. Command line, README, release**
@@ -135,7 +171,3 @@ A browser app, hosting online, training or exporting models, and connecting to d
 
 - **Changed numbers:** importance and outlier results will differ from 0.2.0. The release notes will say why.
 - **Wide files:** shuffling every column is slow with hundreds of columns. I will cap the rows and columns used, and say so on screen.
-
-## Decision for you
-
-Does the mockup look right? Tell me what to change, or approve it and I will start step 1.
