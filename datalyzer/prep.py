@@ -17,7 +17,7 @@ the original class labels (as strings, in code order) are in y.attrs["classes"].
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -25,8 +25,8 @@ import pandas as pd
 from datalyzer.contracts import ColumnRole, DatasetSchema, TaskType
 
 MAX_CATEGORY_LEVELS = 50
+LARGEST = 1e30  # models work in 32-bit floats; larger values are cut off here
 OTHER_LEVEL = "__other__"
-MISSING_LEVEL = "__missing__"
 DATETIME_SUFFIXES = ("year", "month", "dayofweek", "days_since_min")
 CLASSIFICATION_TASKS = (TaskType.BINARY, TaskType.MULTICLASS)
 
@@ -36,7 +36,7 @@ CLASSIFICATION_TASKS = (TaskType.BINARY, TaskType.MULTICLASS)
 # ---------------------------------------------------------------------------
 
 def to_float(s: pd.Series) -> pd.Series:
-	"""Numeric (any width, nullable, bool) -> float64 Series with NaN for missing."""
+	"""Numeric (any width, nullable, bool) -> float64 Series with NaN for missing and infinite values."""
 	if pd.api.types.is_bool_dtype(s):
 		values = s.astype("boolean").to_numpy(dtype="float64", na_value=np.nan)
 		return pd.Series(values, index=s.index, name=s.name)
@@ -44,6 +44,8 @@ def to_float(s: pd.Series) -> pd.Series:
 		return datetime_to_days(s)
 	num = pd.to_numeric(s, errors="coerce")
 	values = pd.Series(num).to_numpy(dtype="float64", na_value=np.nan)
+	if np.isinf(values).any():
+		values = np.where(np.isinf(values), np.nan, values)
 	return pd.Series(values, index=s.index, name=s.name)
 
 
@@ -58,8 +60,16 @@ def datetime_to_days(s: pd.Series) -> pd.Series:
 
 
 def to_labels(s: pd.Series) -> pd.Series:
-	"""Any series -> object series of str labels, NaN kept as NaN."""
+	"""Any series -> object series of str labels, NaN kept as NaN.
+
+	Whole numbers stored as floats (an integer column with gaps) read "1", not "1.0".
+	"""
 	obj = s.astype(object)
+	if pd.api.types.is_float_dtype(s):
+		values = s.to_numpy(dtype="float64", na_value=np.nan)
+		finite = values[np.isfinite(values)]
+		if finite.size and np.all(np.mod(finite, 1) == 0) and np.abs(finite).max() < 1e15:
+			return obj.map(lambda v: v if _is_missing(v) or not np.isfinite(v) else str(int(v)))
 	return obj.map(lambda v: v if _is_missing(v) else str(v))
 
 
@@ -68,17 +78,30 @@ def boolean_to_float(s: pd.Series) -> pd.Series:
 	if pd.api.types.is_bool_dtype(s):
 		return to_float(s)
 	labels = to_labels(s)
-	levels = sorted(labels.dropna().unique(), key=_bool_sort_key)
-	mapping = {v: float(i) for i, v in enumerate(levels)}
+	mapping = {v: float(i) for i, v in enumerate(two_way_order(labels.dropna().unique()))}
 	return labels.map(mapping).astype(float)
 
 
-_FALSE_WORDS = {"false", "0", "0.0", "no", "n", "f", "off", "negative", "neg"}
+_FALSE_WORDS = frozenset(("false", "0", "0.0", "no", "n", "f", "off", "non", "none", "never", "negative", "neg", "nein"))
+_TRUE_WORDS = frozenset(("true", "1", "1.0", "yes", "y", "t", "on", "positive", "pos", "oui", "si", "ja"))
 
 
-def _bool_sort_key(v: str):
-	# "false"-like values first, so they become 0
-	return (0 if str(v).strip().lower() in _FALSE_WORDS else 1, str(v))
+def two_way_order(labels: Iterable[str], counts: Optional[Dict[str, int]] = None) -> List[str]:
+	"""Order the labels of a yes/no column: no-like first, yes-like last.
+
+	When the words do not tell (for example benign / malignant) and `counts` is
+	given, the rarer label goes last, since that is usually the one of interest.
+	"""
+	def key(v: str):
+		word = str(v).strip().lower()
+		if word in _FALSE_WORDS or word.startswith("not "):
+			rank = 0
+		elif word in _TRUE_WORDS:
+			rank = 2
+		else:
+			rank = 1
+		return (rank, -(counts or {}).get(v, 0), str(v))
+	return sorted(labels, key=key)
 
 
 def _is_missing(v) -> bool:
@@ -97,17 +120,26 @@ def encoded_feature_origin(col: str) -> str:
 	return col
 
 
+def encoded_columns(col: str, schema: DatasetSchema) -> List[str]:
+	"""Names under which the feature `col` appears in the encoded X."""
+	if schema.role(col) == ColumnRole.DATETIME:
+		return ["{}__{}".format(col, suffix) for suffix in DATETIME_SUFFIXES]
+	return [col]
+
+
 def class_labels(y: pd.Series) -> List[str]:
 	"""Sorted distinct class labels (as strings) of a raw target series."""
 	labels = to_labels(y).dropna().unique()
-	return sorted(labels, key=_label_sort_key)
+	return sorted(labels, key=label_sort_key)
 
 
-def _label_sort_key(v: str):
+def label_sort_key(v: str):
+	"""Numbers in numeric order first, then text in alphabetical order."""
 	try:
-		return (0, float(v), v)
+		number = float(v)
 	except (TypeError, ValueError):
-		return (1, 0.0, v)
+		return (1, 0.0, str(v))
+	return (0, number, str(v)) if number == number else (1, 0.0, str(v))
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +147,7 @@ def _label_sort_key(v: str):
 # ---------------------------------------------------------------------------
 
 def _encode_numeric(s: pd.Series) -> pd.Series:
-	values = to_float(s)
+	values = to_float(s).clip(-LARGEST, LARGEST)
 	median = values.median()
 	if pd.isna(median):
 		median = 0.0
@@ -131,7 +163,7 @@ def _encode_categorical(s: pd.Series) -> pd.Series:
 	if len(counts) > MAX_CATEGORY_LEVELS:
 		keep = set(counts.index[:MAX_CATEGORY_LEVELS])
 		labels = labels.where(labels.isin(keep), OTHER_LEVEL)
-	levels = sorted(labels.unique(), key=_label_sort_key)
+	levels = sorted(labels.unique(), key=label_sort_key)
 	mapping = {v: float(i) for i, v in enumerate(levels)}
 	return labels.map(mapping).astype(float)
 
@@ -143,7 +175,7 @@ def _encode_datetime(s: pd.Series, col: str) -> pd.DataFrame:
 	parts = {
 		col + "__year": dt.dt.year,
 		col + "__month": dt.dt.month,
-		col + "__dayofweek": dt.dt.dayofweek,
+		col + "__dayofweek": dt.dt.day_of_week,
 		col + "__days_since_min": (dt - dt.min()).dt.total_seconds() / 86400.0,
 	}
 	out = pd.DataFrame(index=s.index)
@@ -193,8 +225,9 @@ def _sample_rows(df: pd.DataFrame, y_raw: pd.Series, task: TaskType, max_rows: i
 
 def prepare_model_data(df: pd.DataFrame, schema: DatasetSchema, target: str,
                        max_rows: Optional[int] = None,
-                       random_state: int = 42) -> Tuple[pd.DataFrame, pd.Series]:
-	"""Return (X, y) ready for sklearn. See the module docstring for the encoding."""
+                       random_state: int = 42,
+                       exclude: Sequence[str] = ()) -> Tuple[pd.DataFrame, pd.Series]:
+	"""Return (X, y) ready for sklearn, without the `exclude` columns. Encoding: see the module docstring."""
 	if target not in df.columns:
 		raise KeyError("target '%s' not in data" % target)
 	task = schema.target(target).task
@@ -205,7 +238,7 @@ def prepare_model_data(df: pd.DataFrame, schema: DatasetSchema, target: str,
 	if max_rows is not None and len(data) > max_rows:
 		data = _sample_rows(data, data[target], task, max_rows, random_state)
 
-	features = [c for c in schema.feature_columns(exclude=[target]) if c in data.columns]
+	features = [c for c in schema.feature_columns(exclude=[target] + list(exclude)) if c in data.columns]
 	X = encode_features(data, schema, features)
 
 	if task in CLASSIFICATION_TASKS:

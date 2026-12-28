@@ -16,12 +16,21 @@ import numpy as np
 import pandas as pd
 from scipy import stats as sps
 
-ROUND_DIGITS = 4
+ROUND_DIGITS = 4       # decimals kept for ordinary numbers, significant digits for small ones
+MIN_P_VALUE = 1e-300   # a p-value too small for a float is stored as this, never as 0
+IQR_FACTOR = 1.5
 
 
 # ---------------------------------------------------------------------------
 # JSON helpers
 # ---------------------------------------------------------------------------
+
+def round_number(f: float) -> float:
+	"""4 decimals for ordinary numbers, 4 significant digits below 1, so that 1.234e-12 is not stored as 0."""
+	if abs(f) >= 1:
+		return round(f, ROUND_DIGITS)
+	return float("{:.{d}g}".format(f, d=ROUND_DIGITS))
+
 
 def clean_value(v: Any) -> Any:
 	"""Recursively convert to JSON-safe plain Python: floats rounded, NaN/inf -> None."""
@@ -44,14 +53,14 @@ def clean_value(v: Any) -> Any:
 		f = float(v)
 		if math.isnan(f) or math.isinf(f):
 			return None
-		return round(f, ROUND_DIGITS)
+		return round_number(f)
 	if isinstance(v, str):
 		return v
 	return str(v)
 
 
 def fnum(v: Any) -> Optional[float]:
-	"""Float rounded to ROUND_DIGITS, or None for missing/NaN/inf."""
+	"""Float rounded with round_number, or None for missing/NaN/inf."""
 	if v is None:
 		return None
 	try:
@@ -60,7 +69,13 @@ def fnum(v: Any) -> Optional[float]:
 		return None
 	if math.isnan(f) or math.isinf(f):
 		return None
-	return round(f, ROUND_DIGITS)
+	return round_number(f)
+
+
+def pnum(p: Any) -> Optional[float]:
+	"""p-value for storage: rounded, and never exactly 0 (that would claim certainty)."""
+	f = fnum(p)
+	return None if f is None else max(f, MIN_P_VALUE)
 
 
 # ---------------------------------------------------------------------------
@@ -78,39 +93,60 @@ def normality_tests(values: np.ndarray) -> Dict[str, Any]:
 	return {
 		"skew": fnum(sps.skew(x)),
 		"kurtosis": fnum(sps.kurtosis(x)),
-		"shapiro_p": fnum(shapiro_p),
-		"dagostino_p": fnum(dagostino_p),
-		"ks_p": fnum(ks_p),
+		"shapiro_p": pnum(shapiro_p),
+		"dagostino_p": pnum(dagostino_p),
+		"ks_p": pnum(ks_p),
 		"is_normal": bool(all(np.isfinite(p) and p > 0.05 for p in ps)),
 	}
 
 
-def zscore_outliers(values: pd.Series, threshold: float = 3.0, n_examples: int = 5) -> Dict[str, Any]:
-	"""Outliers by |z| > threshold among non-null values; pct relative to the non-null count."""
-	x = values.dropna().astype(float)
-	n = len(x)
-	std = x.std(ddof=0) if n else float("nan")
-	if n == 0 or not np.isfinite(std) or std == 0:
-		return {"count": 0, "pct": 0.0, "examples": []}
-	z = (x - x.mean()) / std
-	mask = z.abs() > threshold
-	count = int(mask.sum())
-	order = z[mask].abs().sort_values(ascending=False).index[:n_examples]
-	return {
-		"count": count,
-		"pct": fnum(count / n * 100.0),
-		"examples": [fnum(v) for v in x.loc[order].tolist()],
-	}
+def iqr_fences(values: np.ndarray) -> Optional[Tuple[float, float]]:
+	"""(low, high) = q1 - 1.5*IQR, q3 + 1.5*IQR; None when half the values are equal (IQR 0).
+
+	With an IQR of 0 the rule would call every value that differs from the most
+	common one an outlier, so it is not applied.
+	"""
+	x = np.asarray(values, dtype=float)
+	x = x[np.isfinite(x)]
+	if x.size == 0:
+		return None
+	q1, q3 = np.percentile(x, [25, 75])
+	iqr = q3 - q1
+	if not iqr > 0:
+		return None
+	return float(q1 - IQR_FACTOR * iqr), float(q3 + IQR_FACTOR * iqr)
 
 
-def cramers_v(x: pd.Series, y: pd.Series) -> Tuple[float, float, float]:
-	"""Chi-square statistic, p-value and Cramer's V of two aligned label series."""
+def iqr_outliers(values: pd.Series, n_examples: int = 5) -> Dict[str, Any]:
+	"""The one outlier rule: values outside iqr_fences(); pct relative to the non-null count."""
+	x = values.dropna().to_numpy(dtype=float)
+	fences = iqr_fences(x)
+	if fences is None:
+		return {"count": 0, "pct": 0.0, "examples": [], "low": None, "high": None}
+	low, high = fences
+	out = x[(x < low) | (x > high)]
+	distance = np.where(out > high, out - high, low - out)
+	examples = pd.unique(out[np.argsort(-distance, kind="stable")])[:n_examples]
+	return {"count": int(out.size), "pct": fnum(out.size / x.size * 100.0),
+		"examples": [fnum(v) for v in examples], "low": fnum(low), "high": fnum(high)}
+
+
+def cramers_v(x: pd.Series, y: pd.Series, corrected: bool = False) -> Tuple[float, float, float]:
+	"""Chi-square statistic, p-value and Cramer's V of two aligned label series.
+
+	`corrected` removes the upward bias of V when there are many levels and few
+	rows (Bergsma 2013).
+	"""
 	table = pd.crosstab(x, y)
 	r, k = table.shape
 	if r < 2 or k < 2:
 		return float("nan"), float("nan"), float("nan")
 	chi2, p, _, _ = sps.chi2_contingency(table.values, correction=False)
 	n = table.values.sum()
+	if corrected and n > 1:
+		phi2 = max(0.0, chi2 / n - (r - 1) * (k - 1) / (n - 1))
+		side = min(r - (r - 1) ** 2 / (n - 1), k - (k - 1) ** 2 / (n - 1)) - 1
+		return float(chi2), float(p), float(min(math.sqrt(phi2 / side), 1.0)) if side > 0 else 0.0
 	v = math.sqrt(chi2 / (n * (min(r, k) - 1))) if n > 0 else float("nan")
 	return float(chi2), float(p), float(min(v, 1.0))
 

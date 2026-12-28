@@ -26,7 +26,9 @@ Column role rules (evaluated in this order on the non-null values)
 	   strings with leading zeros such as "00123" are codes, not numbers):
 	      ID           integer-valued, >= 20 non-null rows, and either
 	                   - an identifier-like name and unique ratio >= 0.9, or
-	                   - a consecutive sequence starting at 0 or 1 (a row index).
+	                   - a consecutive sequence starting at 0 or 1 (a row index), or
+	                   - a name with the word id, uuid or guid and more than 20 distinct
+	                     values (at least 5% of the rows, or 100), even when they repeat.
 	                   Float columns with decimals are never IDs.
 	      CATEGORICAL  integer-valued with <= 10 distinct values that are near-consecutive
 	                   (max - min <= 2 * distinct, e.g. ratings 1..5); spread-out levels
@@ -35,7 +37,8 @@ Column role rules (evaluated in this order on the non-null values)
 	6. Category dtype   -> CATEGORICAL.
 	7. Other strings:
 	      ID           >= 20 non-null rows, unique ratio >= 0.95 (>= 0.9 with an
-	                   identifier-like name) and on average <= 3 words per value.
+	                   identifier-like name) and on average <= 3 words per value; or the
+	                   same id/uuid/guid rule for repeated values as for numbers.
 	      TEXT         average length > 30 characters, or unique ratio > 0.5 with
 	                   on average > 3 words.
 	      high cardinality (> 50 distinct and unique ratio > 0.5):
@@ -99,6 +102,9 @@ ID_MIN_ROWS = 20
 ID_UNIQUE_RATIO = 0.95
 ID_UNIQUE_RATIO_HINTED = 0.9
 ID_HIGH_CARD_RATIO = 0.8
+ID_REPEATED_MIN = 20            # a column named "id" with more distinct values than this may repeat them
+ID_REPEATED_MANY = 100          # ... and with this many it is an ID however long the file is
+ID_REPEATED_RATIO = 0.05
 MAX_INT_CATEGORIES = 10         # integer columns with <= this many near-consecutive values are categorical
 TEXT_AVG_LENGTH = 30
 TEXT_AVG_WORDS = 3
@@ -111,17 +117,18 @@ MANY_CLASSES = 50
 _RANDOM_STATE = 0
 
 _OVERRIDE_FLAGS = (
-	# (SchemaOverrides attribute, CLI flag, role)
-	("id_cols", "--id-cols", ColumnRole.ID),
-	("categorical_cols", "--cat-cols", ColumnRole.CATEGORICAL),
-	("numeric_cols", "--num-cols", ColumnRole.NUMERIC),
-	("datetime_cols", "--date-cols", ColumnRole.DATETIME),
-	("text_cols", "--text-cols", ColumnRole.TEXT),
+	# (SchemaOverrides attribute, how the user set it, role)
+	("id_cols", "--type id", ColumnRole.ID),
+	("categorical_cols", "--type category", ColumnRole.CATEGORICAL),
+	("numeric_cols", "--type number", ColumnRole.NUMERIC),
+	("datetime_cols", "--type date", ColumnRole.DATETIME),
+	("text_cols", "--type text", ColumnRole.TEXT),
 )
-_IGNORE_FLAG = "--ignore"
+_IGNORE_FLAG = "--type ignore"
 _TASK_FLAG = "--task"
 
 _ID_TOKENS = frozenset({"id", "ids", "uuid", "guid", "key", "pk", "code", "idx"})
+_STRONG_ID_TOKENS = frozenset({"id", "ids", "uuid", "guid"})  # an identifier even when values repeat
 _ID_SUFFIXES = frozenset({"number", "no", "nr", "num"})
 _NULL_TOKENS = frozenset({"", "na", "n/a", "nan", "null", "none", "-", "--", "?"})
 _CLASSIFICATION_TASKS = (TaskType.BINARY, TaskType.MULTICLASS)
@@ -155,13 +162,27 @@ def _sample(values: pd.Series, n: int) -> pd.Series:
 	return values.sample(n=n, random_state=_RANDOM_STATE)
 
 
-def _has_id_hint(name: Any) -> bool:
-	"""True when the column name looks like an identifier (word-boundary aware)."""
+def _name_words(name: Any) -> List[str]:
+	"""Lowercase words of a column name: "CustomerID" -> customer, id."""
 	if name is None:
-		return False
+		return []
 	text = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(name))
 	text = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", text)
-	tokens = [t.lower() for t in re.split(r"[^A-Za-z0-9]+", text) if t]
+	return [t.lower() for t in re.split(r"[^A-Za-z0-9]+", text) if t]
+
+
+def _repeated_id(name: Any, n_unique: int, n: int) -> Optional[str]:
+	"""Reason when a column named id/uuid/guid identifies something that has several rows, else None."""
+	if not _STRONG_ID_TOKENS.intersection(_name_words(name)) or n_unique <= ID_REPEATED_MIN:
+		return None
+	if n_unique < ID_REPEATED_MANY and n_unique < ID_REPEATED_RATIO * n:
+		return None  # a handful of groups, such as 25 shops in 10,000 rows
+	return "named like an identifier: {} distinct values, each in about {:.0f} rows".format(n_unique, n / n_unique)
+
+
+def _has_id_hint(name: Any) -> bool:
+	"""True when the column name looks like an identifier (word-boundary aware)."""
+	tokens = _name_words(name)
 	if not tokens:
 		return False
 	return any(t in _ID_TOKENS for t in tokens) or tokens[-1] in _ID_SUFFIXES
@@ -272,10 +293,11 @@ def _integer_valued(vals: np.ndarray) -> bool:
 # Column roles
 # ---------------------------------------------------------------------------
 
-def _numeric_role(vals: np.ndarray, n_unique: int, hinted: bool, source: str) -> Tuple[ColumnRole, str]:
+def _numeric_role(vals: np.ndarray, n_unique: int, name: Any, source: str) -> Tuple[ColumnRole, str]:
 	"""Role for numeric data. `vals` are the non-null values as float64."""
 	n = int(vals.size)
 	is_int = _integer_valued(vals)
+	hinted = _has_id_hint(name)
 	if is_int and n >= ID_MIN_ROWS:
 		ratio = n_unique / n
 		if hinted and ratio >= ID_UNIQUE_RATIO_HINTED:
@@ -283,6 +305,9 @@ def _numeric_role(vals: np.ndarray, n_unique: int, hinted: bool, source: str) ->
 		lo, hi = float(vals.min()), float(vals.max())
 		if n_unique == n and lo in (0.0, 1.0) and hi - lo + 1 == n_unique:
 			return ColumnRole.ID, "consecutive integer sequence {}..{} (looks like a row index)".format(int(lo), int(hi))
+		repeated = _repeated_id(name, n_unique, n)
+		if repeated:
+			return ColumnRole.ID, repeated
 	if is_int and n_unique <= MAX_INT_CATEGORIES:
 		# Codes are (near-)consecutive (1..5, 0..3); spread-out levels such as
 		# 800/900/1000 or 10/15/20 are measured settings and stay numeric.
@@ -296,10 +321,11 @@ def _numeric_role(vals: np.ndarray, n_unique: int, hinted: bool, source: str) ->
 	return ColumnRole.NUMERIC, "{} distinct {} values{}".format(n_unique, kind, source)
 
 
-def _string_role(nn: pd.Series, n_unique: int, hinted: bool) -> Tuple[ColumnRole, str]:
+def _string_role(nn: pd.Series, n_unique: int, name: Any) -> Tuple[ColumnRole, str]:
 	"""Role for object/string data (non-null values)."""
 	n = len(nn)
 	ratio = n_unique / n
+	hinted = _has_id_hint(name)
 	str_sample = _sample(nn, STRING_SAMPLE_SIZE).astype(str)
 
 	frac_num, leading_zero, considered = _numeric_string_stats(str_sample)
@@ -313,7 +339,7 @@ def _string_role(nn: pd.Series, n_unique: int, hinted: bool) -> Tuple[ColumnRole
 			if vals.size:
 				source = " ({} of values parse as numbers after removing separators/currency/%)".format(
 					_pct(frac_num))
-				return _numeric_role(vals, int(pd.Series(vals).nunique()), hinted, source)
+				return _numeric_role(vals, int(pd.Series(vals).nunique()), name, source)
 
 	if not codes_with_zeros:
 		frac_date = _date_fraction(nn)
@@ -331,6 +357,9 @@ def _string_role(nn: pd.Series, n_unique: int, hinted: bool) -> Tuple[ColumnRole
 		if ratio >= threshold:
 			why = " named like an identifier" if hinted else ""
 			return ColumnRole.ID, "{} unique string values{}".format(_pct(ratio), why)
+		repeated = _repeated_id(name, n_unique, n)
+		if repeated:
+			return ColumnRole.ID, repeated
 
 	if avg_len > TEXT_AVG_LENGTH:
 		return ColumnRole.TEXT, "free text: average length {:.0f} characters".format(avg_len)
@@ -383,13 +412,12 @@ def _analyze(s: pd.Series) -> Tuple[ColumnRole, str, int, int]:
 	if isinstance(s.dtype, pd.CategoricalDtype):
 		return ColumnRole.CATEGORICAL, "category dtype with {} levels in use".format(k), k, n_missing
 
-	hinted = _has_id_hint(s.name)
 	if _is_real_numeric(s):
 		vals = np.asarray(nn.to_numpy(dtype="float64", na_value=np.nan), dtype="float64")
-		role, reason = _numeric_role(vals, k, hinted, " ({} dtype)".format(s.dtype))
+		role, reason = _numeric_role(vals, k, s.name, " ({} dtype)".format(s.dtype))
 		return role, reason, k, n_missing
 
-	role, reason = _string_role(nn, k, hinted)
+	role, reason = _string_role(nn, k, s.name)
 	return role, reason, k, n_missing
 
 
@@ -479,7 +507,7 @@ def infer_schema(
 
 	- targets None/[] -> profiling mode (schema.targets == []).
 	- A target missing from df is skipped with a warning; no replacement is guessed.
-	- Override lists force a role (overridden=True, reason "set by --<flag>").
+	- Override lists force a role (overridden=True, reason "set by --type <type>").
 	  ignore_cols are removed from `columns` and listed in `ignored`.
 	  overrides.task forces the task of every target.
 	- Unknown override columns produce warnings, never exceptions.

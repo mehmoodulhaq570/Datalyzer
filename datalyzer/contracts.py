@@ -25,13 +25,16 @@ Module ownership and the public functions each must expose:
 
 	datalyzer/prep.py
 		prepare_model_data(df, schema: DatasetSchema, target: str,
-		                   max_rows: int | None = None, random_state: int = 42)
+		                   max_rows: int | None = None, random_state: int = 42, exclude: Sequence[str] = ())
 		    -> tuple[pd.DataFrame, pd.Series]
 		    # X: all-numeric, no NaN, only FEATURE_ROLES columns (encoded);
 		    # y: target with missing rows dropped; label-encoded for classification.
 
 	datalyzer/analyses.py
 		get_analyses() -> list[AnalysisSpec]   # the full catalogue below
+
+	datalyzer/prediction.py                    # the `prediction` analysis: test model, groups of near-copies
+	datalyzer/chart_data.py                    # `column_charts` and `target_by_column`, also drawn by plots.py
 
 	datalyzer/pipeline.py
 		run_pipeline(options: RunOptions) -> Results

@@ -83,7 +83,7 @@ def make_results(targets=True):
 		"notes": {"count": 485, "pct": 97.0, "suggested_imputation": "drop column"},
 		"price": {"count": 4, "pct": 0.8, "suggested_imputation": "median"},
 	}}))
-	a(_ok("mixed_types", {"columns": ["region"]}))
+	a(_ok("mixed_types", {"columns": ["city"]}))
 	a(_ok("feature_stats", {"rows": [
 		{"column": "age", "role": "numeric", "count": 490, "missing_pct": 2.0, "unique": 60, "mean": 41.2,
 			"std": np.float64(11.5), "min": 18, "max": 90, "top": None, "top_freq": None},
@@ -101,7 +101,7 @@ def make_results(targets=True):
 	a(_ok("text_summary", {"columns": {"comment": {"avg_length": 54.2, "max_length": 300,
 		"top_words": [["great", 40], ["slow", 22]]}}}))
 	a(_ok("scaling", {"columns": {"income": {"min": 0, "max": 25000000, "range": 25000000}}}))
-	a(_ok("outliers", {"method": "zscore>3", "columns": {
+	a(_ok("outliers", {"method": "iqr", "columns": {
 		"income": {"count": 40, "pct": 8.0, "examples": [9e6, 1.2e7]},
 		"age": {"count": 2, "pct": 0.4, "examples": [90]},
 	}}, plots=["plots\\outliers_income.png"]))
@@ -136,7 +136,6 @@ def make_results(targets=True):
 			"scores": {"spend": 0.4, "spend_x2": 0.99}, "flagged": ["spend_x2"]}, target="price"))
 		a(_ok("feature_importance", {"importances": {"spend": 0.6, "city": 0.3, "income": 0.095, "age": 0.005}},
 			target="price", plots=["plots/feature_importance_price.png"]))
-		a(_ok("sensitivity", {"importances": {"spend": 0.5, "city": 0.2, "age": 0.0}}, target="price"))
 		a(_ok("mutual_info", {"scores": {"spend": 0.9, "city": 0.4, "age": 0.001}}, target="price"))
 		# Binary target
 		a(_ok("target_summary", {"task": "binary", "n_missing": 0, "n_classes": 2,
@@ -147,7 +146,7 @@ def make_results(targets=True):
 		a(_ok("feature_importance", {"importances": {"age": 0.7, "income": 0.3}}, target="churn"))
 		a(AnalysisResult(name="leakage", title="Leakage", status=STATUS_SKIPPED, target="churn",
 			reason="--no-leakage given"))
-		a(AnalysisResult(name="sensitivity", title="Sensitivity Analysis", status=STATUS_FAILED, target="churn",
+		a(AnalysisResult(name="prediction", title="Prediction Test", status=STATUS_FAILED, target="churn",
 			reason="ValueError: too few rows"))
 		a(AnalysisResult(name="mutual_info", title="Mutual Information", status=STATUS_SKIPPED, target="churn",
 			reason="needs at least one numeric feature"))
@@ -172,14 +171,15 @@ def test_specific_findings_fire():
 
 	imb = _find(findings, "imbalance", target="churn")
 	assert len(imb) == 1 and imb[0].severity == SEVERITY_CRITICAL and "11.5" in imb[0].message
-	assert "stratified" in imb[0].recommendation
+	assert "same weight" in imb[0].recommendation
+	assert imb[0].title == "Balance the groups of churn" and imb[0].short == "0 is 12 times as common as 1"
 
 	ids = _find(findings, "id_column", SEVERITY_INFO)
 	assert ids and ids[0].columns == ["customer_id"] and "excluded from modelling" in ids[0].message
 
 	useless = _find(findings, "useless_column", SEVERITY_WARNING)
-	assert {tuple(f.columns) for f in useless} == {("const",), ("notes",)}
-	assert all("Drop" in f.recommendation for f in useless)
+	assert {(f.title, tuple(f.columns)) for f in useless} == {("Remove const", ("const",)), ("Remove notes", ("notes",))}
+	assert all("Remove it" in f.recommendation for f in useless)
 
 	assert _find(findings, "text_column", SEVERITY_INFO)[0].columns == ["comment"]
 
@@ -187,7 +187,7 @@ def test_specific_findings_fire():
 	assert tm and "4 rows will be dropped" in tm[0].message
 
 	failed = _find(findings, "analysis_failed", SEVERITY_INFO)
-	assert len(failed) == 1 and "Sensitivity Analysis" in failed[0].message
+	assert len(failed) == 1 and "Prediction Test" in failed[0].message
 	assert "could not run: ValueError: too few rows" in failed[0].message
 
 	# missing: >50% critical, 5-50% warning with imputation, EMPTY/target columns excluded
@@ -201,16 +201,19 @@ def test_specific_findings_fire():
 	assert "7 duplicate rows" in _find(findings, "duplicates", SEVERITY_WARNING)[0].message
 	assert _find(findings, "schema", SEVERITY_WARNING)[0].message == "Target 'revenue' not found"
 	assert _find(findings, "source", SEVERITY_INFO)
-	assert _find(findings, "mixed_types", SEVERITY_WARNING)[0].columns == ["region"]
+	assert _find(findings, "mixed_types", SEVERITY_WARNING)[0].columns == ["city"]
 	assert _find(findings, "scaling", SEVERITY_INFO)[0].columns == ["income"]
-	assert _find(findings, "outliers", SEVERITY_WARNING)[0].columns == ["income"]
+	assert _find(findings, "outliers", SEVERITY_INFO)[0].columns == ["income"]
 	skew = _find(findings, "skew", SEVERITY_INFO)
 	assert len(skew) == 1 and skew[0].columns == ["income"]  # target excluded from feature list
 	assert _find(findings, "target_skew", SEVERITY_INFO, "price")
-	assert "spend_x2" in _find(findings, "correlation", SEVERITY_WARNING)[0].message
-	assert "region" in _find(findings, "categorical_association", SEVERITY_WARNING)[0].message
-	assert _find(findings, "multicollinearity", SEVERITY_CRITICAL)[0].columns == ["spend", "spend_x2"]
-	assert _find(findings, "multicollinearity", SEVERITY_WARNING)[0].columns == ["income"]
+	assert "spend_x2" in _find(findings, "correlation", SEVERITY_INFO)[0].message
+	assert "region" in _find(findings, "categorical_association", SEVERITY_INFO)[0].message
+	assert _find(findings, "vif", SEVERITY_INFO)[0].columns == ["spend", "spend_x2", "income"]
+	# spend_x2 is already removed as a leak, so it is not mentioned again as a copy of spend
+	repeats = _find(findings, "multicollinearity", SEVERITY_WARNING)
+	assert [(f.title, f.columns) for f in repeats] == [("Remove region", ["region"])]
+	assert repeats[0].short == "Repeats city. Remove it"
 	pred = _find(findings, "predictors", SEVERITY_INFO, "price")[0]
 	assert pred.columns == ["spend", "city", "income"] and "Strongest predictors" in pred.message
 	weak = _find(findings, "weak_features", SEVERITY_INFO, "price")
@@ -256,10 +259,10 @@ def test_profiling_mode_and_small_wide_data():
 	findings, score = advise(res)
 	prof = _find(findings, "profiling", SEVERITY_INFO)
 	assert prof and "run with a target column" in prof[0].recommendation
-	assert _find(findings, "sample_size", SEVERITY_WARNING)
+	assert _find(findings, "sample_size", SEVERITY_CRITICAL)
 	assert _find(findings, "dimensionality", SEVERITY_WARNING)
 	assert _find(findings, "source", SEVERITY_WARNING)  # truncated
-	assert score == 85
+	assert score == 75
 
 
 def test_score_math_category_cap_and_clamp():
@@ -306,8 +309,164 @@ def test_empty_results():
 def test_nan_and_malformed_values_do_not_crash():
 	res = make_results()
 	res.get("vif").data = {"columns": {"a": float("nan"), "b": None, "c": "n/a"}}
+	res.get("categorical_association").data = {"high_pairs": [{"a": "city", "b": None, "value": None}, None]}
+	res.get("correlation").data = {"high_pairs": [], "matrix": None}
 	res.get("missing").data = {"columns": {"income": {"count": None, "pct": float("nan")}}}
 	res.get("leakage", "price").data = {"flagged": ["spend_x2"], "scores": {}}
 	findings, score = advise(res)
 	assert not _find(findings, "multicollinearity")
 	assert _find(findings, "leakage", SEVERITY_CRITICAL, "price")
+
+
+# ---------------------------------------------------------------------------
+# Fixes: findings with a title
+# ---------------------------------------------------------------------------
+
+def _simple(roles, analyses, rows=500, target="y", task=TaskType.BINARY):
+	"""Results with the given {column: role} and [(name, data, target)] analyses."""
+	columns = {c: _col(c, role) for c, role in roles.items()}
+	targets = [TargetInfo(target, task, 0, 2, "test")] if target else []
+	res = Results(source={"path": "x.csv"}, schema=DatasetSchema(columns, targets, rows, len(columns)))
+	for name, data, t in analyses:
+		res.add(_ok(name, data, target=t))
+	return res
+
+
+def _prediction(columns, verdict="yes", excluded=()):
+	return {"metric": "balanced_accuracy", "score": 0.8, "guess": 0.5, "score_std": 0.02, "gain": 0.6,
+		"verdict": verdict, "rows_used": 500, "folds": 5, "excluded": list(excluded), "time_column": None,
+		"columns": [{"name": n, "members": m, "drop": d, "drop_std": 0.01, "status": s, "repeats": r}
+			for n, m, d, s, r in columns]}
+
+
+def _fixes(res):
+	return [f for f in advise(res)[0] if f.title]
+
+
+NUM = ColumnRole.NUMERIC
+
+
+def test_fixes_are_short_plain_and_never_repeat_a_removed_column():
+	fixes = _fixes(make_results())
+	assert [f.title for f in fixes if f.severity == SEVERITY_CRITICAL] == [
+		"Remove spend_x2", "Remove bonus", "Balance the groups of churn"]
+	removed = [c for f in fixes if f.title.startswith("Remove") for c in f.columns]
+	assert len(removed) == len(set(removed))
+	for f in fixes:
+		assert not f.short.endswith(".") and len(f.short) <= 60, f.short
+		if not f.title.startswith("Remove"):
+			assert not set(f.columns) & set(removed), f.title
+		for old in ("--numeric-cols", "--categorical-cols", "--id-cols", "--num-cols", "--cat-cols"):
+			assert old not in f.recommendation
+
+
+def test_only_real_options_are_recommended():
+	import re
+	for f in advise(make_results())[0]:
+		assert set(re.findall(r"--[a-z_-]+", f.recommendation)) <= {"--type", "--keep", "--target"}, f.recommendation
+
+
+def test_gaps_are_merged_and_keep_all_columns():
+	gaps = {c: {"count": 50, "pct": p, "suggested_imputation": how} for c, p, how in (
+		("a", 10.0, "median"), ("b", 20.0, "mode"), ("c", 6.0, "median"), ("d", 30.0, "mean"), ("e", 1.0, "mode"))}
+	fixes = _fixes(_simple({c: NUM for c in "abcdey"}, [("missing", {"columns": gaps}, None)]))
+	assert len(fixes) == 1
+	assert fixes[0].title == "Fill the gaps in d, b and 2 more"
+	assert fixes[0].columns == ["d", "b", "a", "c"]
+	assert fixes[0].short == "6.0% to 30.0% missing. Fill with a typical value"
+	assert "the median for a and c" in fixes[0].recommendation
+
+
+def test_mostly_empty_column_the_prediction_needs_is_not_removed():
+	missing = {"columns": {"mass": {"count": 260, "pct": 52.0, "suggested_imputation": "drop column"}}}
+	res = _simple({"mass": NUM, "y": NUM}, [("missing", missing, None),
+		("prediction", _prediction([("mass", ["mass"], 0.2, "matters", None)]), "y")])
+	assert [(f.severity, f.title) for f in _fixes(res)] == [(SEVERITY_WARNING, "Check the gaps in mass")]
+
+
+def test_one_fix_for_many_correlated_columns():
+	cols = ["c%d" % i for i in range(30)]
+	pairs = [{"a": a, "b": b, "value": 0.95} for g in range(3) for i, a in enumerate(cols[g::3]) for b in cols[g::3][i + 1:]]
+	res = _simple(dict({c: NUM for c in cols}, y=NUM), [("correlation", {"method": "spearman", "threshold": 0.9,
+		"high_pairs": pairs}, None)])
+	fixes = _fixes(res)
+	assert len(fixes) == 1 and len(fixes[0].columns) == 27
+	assert not {"c0", "c1", "c2"} & set(fixes[0].columns)
+	assert "Keep c0, c1 and c2" in fixes[0].recommendation
+
+
+def test_the_column_the_prediction_uses_is_kept():
+	res = _simple({"a": NUM, "b": NUM, "y": NUM}, [
+		("correlation", {"high_pairs": [{"a": "a", "b": "b", "value": 0.97}]}, None),
+		("prediction", _prediction([("b", ["b", "a"], 0.2, "matters", None)]), "y")])
+	assert [(f.title, f.short) for f in _fixes(res)] == [("Remove a", "Repeats b. Remove it")]
+
+
+def test_product_column_explained_by_others_is_removed():
+	matrix = {"columns": ["tenure", "monthly", "total"], "values": [[1, 0, 0.86], [0, 1, 0.44], [0.86, 0.44, 1]]}
+	res = _simple({"tenure": NUM, "monthly": NUM, "total": NUM, "y": NUM}, [
+		("correlation", {"high_pairs": [], "matrix": matrix}, None),
+		("vif", {"columns": {"tenure": 8.4, "monthly": 3.6, "total": 11.0}}, None),
+		("prediction", _prediction([("tenure", ["tenure"], 0.05, "matters", None),
+			("total", ["total"], 0.0, "repeats", "tenure")]), "y")])
+	assert [(f.title, f.short) for f in _fixes(res)] == [("Remove total", "Repeats tenure. Remove it")]
+
+
+def test_a_coarser_column_never_replaces_a_finer_one():
+	pairs = {"high_pairs": [{"a": "country", "b": "city", "value": 1.0}]}
+	res = _simple({"country": ColumnRole.CATEGORICAL, "city": ColumnRole.CATEGORICAL, "y": NUM},
+		[("categorical_association", pairs, None)])
+	res.schema.columns["country"].n_unique, res.schema.columns["city"].n_unique = 5, 40
+	assert [f.columns for f in _fixes(res)] == [["country"]]
+
+
+def test_without_a_target_only_exact_copies_are_removed():
+	pairs = {"high_pairs": [{"a": "a", "b": "b", "value": 0.96}, {"a": "c", "b": "d", "value": -1.0}]}
+	res = _simple({c: NUM for c in "abcd"}, [("correlation", pairs, None)], target=None)
+	assert [f.columns for f in _fixes(res)] == [["d"]]
+
+
+def test_no_signal_is_critical_and_lowers_the_score():
+	columns = [("a", ["a"], 0.001, "no_link", None)]
+	res = _simple({"a": NUM, "y": NUM}, [("prediction", _prediction(columns, "no"), "y")])
+	findings, score = advise(res)
+	assert _find(findings, "no_signal", SEVERITY_CRITICAL, "y")[0].title
+	assert score == 85
+	assert not _find(findings, "predictors") and not _find(findings, "weak_features")
+
+
+def test_unsure_verdict_asks_for_rows_once():
+	columns = [("a", ["a"], 0.001, "no_link", None)]
+	for rows in (60, 150):
+		res = _simple({"a": NUM, "y": NUM}, [("prediction", _prediction(columns, "unsure"), "y")], rows=rows)
+		assert [f.title for f in _fixes(res)] == ["Collect more rows"], rows
+
+
+def test_kept_leak_is_not_a_fix():
+	leak = {"metric": "r2", "threshold": 0.95, "cv": 3, "scores": {"a": 1.0, "b": 0.1}, "flagged": ["a"]}
+	columns = [("a", ["a"], 0.9, "matters", None)]
+	roles = {"a": NUM, "b": NUM, "y": NUM}
+	kept = _simple(roles, [("leakage", leak, "y"), ("prediction", _prediction(columns), "y")])
+	assert not _fixes(kept) and _find(advise(kept)[0], "leakage", SEVERITY_INFO)
+	out = _simple(roles, [("leakage", leak, "y"), ("prediction", _prediction([], excluded=["a"]), "y")])
+	assert [(f.title, f.severity) for f in _fixes(out)] == [("Remove a", SEVERITY_CRITICAL)]
+	assert "--keep a" in _fixes(out)[0].recommendation
+
+
+def test_when_every_column_leaks_the_advice_is_to_check():
+	leak = {"metric": "r2", "threshold": 0.95, "cv": 3, "scores": {"a": 1.0}, "flagged": ["a"]}
+	assert _fixes(_simple({"a": NUM, "y": NUM}, [("leakage", leak, "y")]))[0].title == "Check a"
+
+
+def test_rare_values_and_imbalance_are_one_fix():
+	summary = {"task": "multiclass", "n_missing": 0, "n_classes": 4, "imbalance_ratio": 100.0, "minority_classes": {},
+		"class_counts": {"a": 400, "b": 90, "c": 6, "d": 4}}
+	fixes = _fixes(_simple({"x": NUM, "y": ColumnRole.CATEGORICAL}, [("target_summary", summary, "y")]))
+	assert [(f.title, f.short) for f in fixes] == [("Join the rare values of y", "2 values have under 10 rows each")]
+
+
+def test_few_duplicates_are_not_a_fix():
+	def run(n):
+		return advise(_simple({"x": NUM, "y": NUM}, [("overview", {"rows": 500, "cols": 2, "duplicate_rows": n}, None)]))[0]
+	assert _find(run(1), "duplicates", SEVERITY_INFO)[0].title == ""
+	assert _find(run(50), "duplicates", SEVERITY_WARNING)[0].title == "Remove 50 duplicate rows"

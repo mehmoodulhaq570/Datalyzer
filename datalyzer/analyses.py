@@ -5,17 +5,22 @@ get_analyses() returns one AnalysisSpec per analysis named in the catalogue in
 datalyzer/contracts.py. Every run(df, schema, target, ctx) is pure: it never
 prints, never mutates df, selects columns only through the DatasetSchema, takes
 the target task from the schema, and returns an AnalysisResult whose `data`
-holds exactly the catalogue keys (JSON-safe, floats rounded to 4 dp).
+holds exactly the catalogue keys (JSON-safe, floats rounded by stats.round_number).
+
+The heavier parts live in their own modules: prediction.py (can the target be
+predicted, and from what) and chart_data.py (numbers behind every chart).
 
 Column scope conventions:
 	* Descriptive, per-column analyses (missing, feature_stats, *_summary,
-	  outliers, normality, distribution_plots) include target columns.
+	  outliers, normality, column_charts) include target columns.
 	* Feature-space analyses (scaling, correlation, categorical_association,
 	  vif, covariance, dimensionality) exclude targets.
 	* Per-target model analyses use prep.prepare_model_data (feature columns
 	  only; ID / TEXT / CONSTANT / EMPTY are never features). Scores of encoded
-	  datetime parts are aggregated back to the original column (importances
-	  summed, mutual information max, leakage scored on all parts together).
+	  datetime parts are aggregated back to the original column (mutual
+	  information: max; leakage and prediction: all parts together).
+	* association, leakage and prediction are worked out once per target and
+	  left in ctx.shared for the analyses that build on them.
 """
 
 from __future__ import annotations
@@ -29,7 +34,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from datalyzer import chart_data as C
 from datalyzer import plots as P
+from datalyzer import prediction as M
 from datalyzer import stats as S
 from datalyzer.contracts import (
 	FLAG_ALWAYS, FLAG_LEAKAGE, FLAG_OUTLIERS, FLAG_PLOTS, FLAG_STATS,
@@ -37,23 +44,23 @@ from datalyzer.contracts import (
 	AnalysisContext, AnalysisResult, AnalysisSpec, ColumnRole, DatasetSchema, TaskType,
 )
 from datalyzer.prep import (
-	boolean_to_float, class_labels, encoded_feature_origin, prepare_model_data, to_float, to_labels,
+	CLASSIFICATION_TASKS, boolean_to_float, encoded_columns, encoded_feature_origin, prepare_model_data, to_float,
+	to_labels,
 )
 
 R = ColumnRole
-CLASSIFICATION_TASKS = (TaskType.BINARY, TaskType.MULTICLASS)
 
 # Tunables (module-level so tests or callers can shrink them).
-RF_TREES = 100              # feature_importance / sensitivity
-LEAKAGE_TREES = 50
+LEAKAGE_LEAF = 3            # smallest leaf of the one-column trees
 LEAKAGE_THRESHOLD = 0.95
 CV_FOLDS = 3
-PERMUTATION_REPEATS = 5
 MAX_LEVELS = 50             # categorical levels for association tests
 MAX_CAT_ASSOC_COLUMNS = 30
 MAX_VIF_COLUMNS = 50
-MAX_HEATMAP_COLUMNS = 50
-ANNOTATE_MAX_COLUMNS = 15
+MAX_MATRIX_COLUMNS = 12
+MAX_HEATMAP_COLUMNS = 40
+MIN_TSNE_ROWS = 100
+MAX_TSNE_ROWS = 2000        # more rows only make the picture slower and fuller
 CORRELATION_THRESHOLD = 0.9
 CRAMERS_THRESHOLD = 0.8
 SCALING_RANGE = 1e6
@@ -127,28 +134,23 @@ def _median_impute(frame: pd.DataFrame) -> pd.DataFrame:
 	return frame.fillna(med).fillna(0.0)
 
 
-def _origins(columns) -> "OrderedDict[str, List[str]]":
-	groups: "OrderedDict[str, List[str]]" = OrderedDict()
-	for c in columns:
-		groups.setdefault(encoded_feature_origin(c), []).append(c)
-	return groups
+def _origins(X: pd.DataFrame, schema: DatasetSchema) -> "OrderedDict[str, List[str]]":
+	"""{feature: its columns in the encoded X}."""
+	features = OrderedDict.fromkeys(c if c in schema.columns else encoded_feature_origin(c) for c in X.columns)
+	return OrderedDict((c, encoded_columns(c, schema)) for c in features)
+
+
+def _shared(ctx: AnalysisContext, name: str, target: str, compute: Callable[[], Any]) -> Any:
+	"""Result that several analyses of one target need; worked out by whichever runs first."""
+	key = "{}:{}".format(name, target)
+	if key not in ctx.shared:
+		ctx.shared[key] = compute()
+	return ctx.shared[key]
 
 
 def _sorted_desc(d: Dict[str, float]) -> Dict[str, Optional[float]]:
 	items = sorted(d.items(), key=lambda kv: (-(kv[1] if kv[1] is not None and np.isfinite(kv[1]) else -math.inf), kv[0]))
 	return OrderedDict((k, S.fnum(v)) for k, v in items)
-
-
-def _plot_bar_scores(writer: P.PlotWriter, scores: Dict[str, Optional[float]], kind: str,
-                     title: str, xlabel: str, notes: List[str]):
-	items = [(k, v) for k, v in scores.items() if v is not None]
-	if not items:
-		return
-	if len(items) > P.MAX_PLOT_COLUMNS:
-		notes.append("plot shows the top %d of %d columns" % (P.MAX_PLOT_COLUMNS, len(items)))
-		items = items[: P.MAX_PLOT_COLUMNS]
-	fig = P.horizontal_bar([k for k, _ in items], [v for _, v in items], title, xlabel, "Feature")
-	writer.save(fig, kind)
 
 
 # ---------------------------------------------------------------------------
@@ -381,10 +383,19 @@ def _scaling(df, schema, target, ctx, res, writer):
 def _outliers(df, schema, target, ctx, res, writer):
 	out = {}
 	for c in _cols(schema, df, R.NUMERIC, include_targets=True):
-		info = S.zscore_outliers(to_float(df[c]))
+		info = S.iqr_outliers(to_float(df[c]))
 		if info["count"] > 0:
 			out[c] = info
-	res.data = {"method": "zscore>3", "columns": out}
+	res.data = {"method": "iqr", "columns": out}
+
+
+def _column_charts(df, schema, target, ctx, res, writer):
+	out = {}
+	for c in _cols(schema, df, R.NUMERIC, R.CATEGORICAL, R.BOOLEAN, R.DATETIME, include_targets=True):
+		chart = C.column_chart(df[c], schema.role(c))
+		if chart is not None:
+			out[c] = chart
+	res.data = {"columns": out}
 
 
 def _normality(df, schema, target, ctx, res, writer):
@@ -429,14 +440,29 @@ def _correlation(df, schema, target, ctx, res, writer):
 	if frame.shape[1] < 2:
 		raise _Skip("needs at least 2 non-constant numeric or boolean columns")
 	spear = frame.corr(method="spearman")
+	matrix = _strongest(spear, MAX_MATRIX_COLUMNS)
 	res.data = {"method": "spearman", "high_pairs": S.high_pairs(spear, CORRELATION_THRESHOLD),
-	            "threshold": CORRELATION_THRESHOLD}
+	            "threshold": CORRELATION_THRESHOLD,
+	            "matrix": {"columns": list(matrix.columns), "values": _matrix_values(matrix)}}
 	if ctx.make_plots:
-		keep = _cap(list(spear.columns), MAX_HEATMAP_COLUMNS, res.notes, "heatmaps")
-		annotate = len(keep) <= ANNOTATE_MAX_COLUMNS
-		writer.save(P.heatmap(spear.loc[keep, keep], "Spearman Correlation Matrix", annotate), "spearman")
-		pear = frame[keep].corr(method="pearson")
-		writer.save(P.heatmap(pear, "Pearson Correlation Matrix", annotate), "pearson")
+		shown = _strongest(spear, MAX_HEATMAP_COLUMNS)
+		if len(shown) < len(spear):
+			res.notes.append("heatmap shows the %d most correlated of %d columns" % (len(shown), len(spear)))
+		writer.save(P.correlation_heatmap(shown), "spearman")
+
+
+def _strongest(corr: pd.DataFrame, limit: int) -> pd.DataFrame:
+	"""The `limit` columns with the strongest correlation to any other column, in file order."""
+	if len(corr) <= limit:
+		return corr
+	off = corr.abs().to_numpy(copy=True)
+	np.fill_diagonal(off, 0.0)
+	keep = np.sort(np.argsort(-np.nan_to_num(off).max(axis=1), kind="stable")[:limit])
+	return corr.iloc[keep, keep]
+
+
+def _matrix_values(corr: pd.DataFrame) -> List[List[Optional[float]]]:
+	return [[None if pd.isna(v) else round(float(v), 4) for v in row] for row in corr.to_numpy()]
 
 
 def _categorical_association(df, schema, target, ctx, res, writer):
@@ -503,45 +529,51 @@ def _dimensionality(df, schema, target, ctx, res, writer):
 	            "n_components_90": min(n90, len(ratios))}
 	if ctx.make_plots:
 		shown = ratios[:20]
-		fig = P.vertical_bar([str(i + 1) for i in range(len(shown))], shown,
-		                     "PCA Variance Explained", "Principal Component", "Explained Variance Ratio")
-		writer.save(fig, "pca_variance")
-		from sklearn.manifold import TSNE
-		idx = np.arange(scaled.shape[0])
-		if len(idx) > ctx.max_plot_rows:
-			rng = np.random.RandomState(ctx.random_state)
-			idx = np.sort(rng.choice(idx, ctx.max_plot_rows, replace=False))
-			res.notes.append("t-SNE: sampled %s of %s rows" % (format(len(idx), ","), format(scaled.shape[0], ",")))
-		pts = scaled[idx]
-		tsne = TSNE(n_components=2, perplexity=float(min(30, len(pts) - 1)), random_state=ctx.random_state,
-		            init="pca", learning_rate="auto")
-		emb = tsne.fit_transform(pts)
-		writer.save(P.tsne_scatter(emb, pca.transform(pts)[:, 0], "t-SNE 2D Projection (colour = PC1)"), "tsne")
+		writer.save(P.vertical_bar([str(i + 1) for i in range(len(shown))], shown * 100,
+			"Variance explained by each principal component", "Principal component", "Variance explained (%)"),
+			"pca_variance")
+		if len(scaled) >= MIN_TSNE_ROWS:
+			_tsne_plot(df, schema, frame.index, scaled, ctx, res, writer)
+		else:
+			res.notes.append("t-SNE needs at least %d rows, not drawn" % MIN_TSNE_ROWS)
+
+
+def _tsne_plot(df, schema, index, scaled, ctx, res, writer):
+	"""Rows placed by similarity, coloured by the first target if there is one."""
+	from sklearn.manifold import TSNE
+	rows = np.arange(len(scaled))
+	limit = min(MAX_TSNE_ROWS, ctx.max_plot_rows)
+	if len(rows) > limit:
+		rows = np.sort(np.random.RandomState(ctx.random_state).choice(rows, limit, replace=False))
+		res.notes.append("t-SNE: sampled %s of %s rows" % (format(len(rows), ","), format(len(scaled), ",")))
+	points = TSNE(n_components=2, perplexity=30.0, random_state=ctx.random_state, init="pca",
+		learning_rate="auto").fit_transform(scaled[rows])
+	name = next((t for t in schema.target_names if t in df.columns), None)
+	color = None if name is None else df.loc[index[rows], name]
+	classes = name is not None and schema.target(name).task in CLASSIFICATION_TASKS
+	writer.save(P.tsne_scatter(points, color, name, classes), "tsne")
 
 
 def _distribution_plots(df, schema, target, ctx, res, writer):
 	if not ctx.make_plots:
 		raise _Skip("plots disabled")
-	cols = _cols(schema, df, R.NUMERIC, R.CATEGORICAL, R.BOOLEAN, include_targets=True)
+	# the target has its own image in target_summary
+	cols = [c for c in _cols(schema, df, R.NUMERIC, R.CATEGORICAL, R.BOOLEAN, include_targets=True)
+	        if c not in schema.target_names or schema.target(c).task == TaskType.NONE]
 	cols = _cap(cols, P.MAX_PLOT_COLUMNS, res.notes, "distribution plots")
-	done = []
-	sample = _sample(df[cols], ctx.max_plot_rows, ctx, res.notes, "plots")
-	for c in cols:
-		if schema.role(c) == R.NUMERIC:
-			x = to_float(sample[c]).dropna()
-			if x.empty:
-				continue
-			writer.save(P.histogram(x, c), c + "_hist")
-			writer.save(P.box_plot(x, c), c + "_box")
-			writer.save(P.violin_plot(x, c), c + "_violin")
-		else:
-			vc = to_labels(df[c]).value_counts().head(15)
-			if vc.empty:
-				continue
-			fig = P.horizontal_bar(list(vc.index), list(vc.values), "Top values of %s" % c, "Count", c)
-			writer.save(fig, c + "_bar")
-		done.append(c)
-	res.data = {"columns": done}
+	res.data = {"columns": [c for c in cols if _save_column_plot(df[c], c, schema.role(c), writer, c)]}
+
+
+def _save_column_plot(s: pd.Series, name: str, role: ColumnRole, writer, kind: str) -> bool:
+	"""One image per column, drawn from the same numbers as the report. False when it has no values."""
+	chart = C.column_chart(s, role)
+	if chart is None:
+		return False
+	if chart["kind"] == "histogram":
+		writer.save(P.histogram(chart, to_float(s).dropna().to_numpy(), name), kind)
+	else:
+		writer.save(P.value_bars(chart, name), kind)
+	return True
 
 
 # ---------------------------------------------------------------------------
@@ -563,24 +595,19 @@ def _target_summary(df, schema, target, ctx, res, writer):
 		data["minority_classes"] = OrderedDict(
 			(str(k), v / total * 100.0) for k, v in counts.items() if total and v / total < 0.3)
 		if ctx.make_plots and len(counts):
-			shown = counts.head(P.MAX_PLOT_COLUMNS)
-			if len(counts) > len(shown):
-				res.notes.append("class plot shows the %d largest of %d classes" % (len(shown), len(counts)))
-			fig = P.vertical_bar(list(shown.index), list(shown.values), "Class counts of %s" % target,
-			                     target, "Count")
-			writer.save(fig, "class_counts")
-	elif info.task == TaskType.REGRESSION:
-		x = to_float(y).dropna()
-		if ctx.make_plots and len(x):
-			writer.save(P.histogram(_sample(x, ctx.max_plot_rows, ctx, res.notes, "plots"), target), "histogram")
+			_save_column_plot(y, target, R.BOOLEAN if len(counts) == 2 else R.CATEGORICAL, writer, "class_counts")
+	elif info.task == TaskType.REGRESSION and ctx.make_plots:
+		_save_column_plot(y, target, R.NUMERIC, writer, "histogram")
 	res.data = data
 
 
-def _association(df, schema, target, ctx, res, writer):
+def _association_table(df, schema, target, ctx) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
+	"""({column: test result}, notes): each feature tested against the target on its own."""
+	notes: List[str] = []
 	task = schema.target(target).task
 	features = [c for c in schema.feature_columns(exclude=[target]) if c in df.columns]
 	data = df[df[target].notna()]
-	data = _sample(data, ctx.max_model_rows, ctx, res.notes, "association tests")
+	data = _sample(data, ctx.max_model_rows, ctx, notes, "association tests")
 	classification = task in CLASSIFICATION_TASKS
 	y_all = to_labels(data[target]) if classification else to_float(data[target])
 	out, many, too_few = {}, [], []
@@ -615,20 +642,30 @@ def _association(df, schema, target, ctx, res, writer):
 				h, p, eps = S.kruskal_epsilon(x, y)
 				out[c] = {"test": "Kruskal-Wallis", "stat": h, "p_value": p, "effect_size": eps}
 	if many:
-		res.notes.append("more than %d levels, not tested: %s" % (MAX_LEVELS, ", ".join(many)))
+		notes.append("more than %d levels, not tested: %s" % (MAX_LEVELS, ", ".join(many)))
 	if too_few:
-		res.notes.append("too few usable values or a single level, not tested: " + ", ".join(too_few))
-	if not out:
+		notes.append("too few usable values or a single level, not tested: " + ", ".join(too_few))
+	return out, notes
+
+
+def _links(df, schema, target, ctx) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
+	return _shared(ctx, "association", target, lambda: _association_table(df, schema, target, ctx))
+
+
+def _association(df, schema, target, ctx, res, writer):
+	columns, notes = _links(df, schema, target, ctx)
+	res.notes.extend(notes)
+	if not columns:
 		raise _Skip("no feature could be tested against the target")
-	res.data = {"columns": out}
+	res.data = {"columns": {c: dict(v, p_value=S.pnum(v["p_value"])) for c, v in columns.items()}}
 
 
-def _model_data(df, schema, target, ctx, res) -> Tuple[pd.DataFrame, pd.Series, TaskType]:
+def _model_data(df, schema, target, ctx, notes: List[str]) -> Tuple[pd.DataFrame, pd.Series, TaskType]:
 	task = schema.target(target).task
 	n_avail = int(df[target].notna().sum())
 	X, y = prepare_model_data(df, schema, target, max_rows=ctx.max_model_rows, random_state=ctx.random_state)
 	if ctx.max_model_rows is not None and n_avail > ctx.max_model_rows:
-		res.notes.append("sampled %s of %s rows for modelling" % (format(len(y), ","), format(n_avail, ",")))
+		notes.append("sampled %s of %s rows for modelling" % (format(len(y), ","), format(n_avail, ",")))
 	if X.shape[1] == 0:
 		raise _Skip("no usable feature columns")
 	if len(y) < MIN_MODEL_ROWS:
@@ -647,89 +684,90 @@ def _cv(task: TaskType, y: pd.Series, random_state: int):
 	return KFold(n_splits=CV_FOLDS, shuffle=True, random_state=random_state)
 
 
-PARALLEL_MIN_ROWS = 2000  # below this, thread start-up costs more than it saves
-
-
-def _forest(task: TaskType, n_estimators: int, random_state: int, n_rows: int, balanced: bool = False):
-	from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-	n_jobs = -1 if n_rows >= PARALLEL_MIN_ROWS else None
-	if task in CLASSIFICATION_TASKS:
-		return RandomForestClassifier(n_estimators=n_estimators, random_state=random_state, n_jobs=n_jobs,
-		                              class_weight="balanced" if balanced else None)
-	return RandomForestRegressor(n_estimators=n_estimators, random_state=random_state, n_jobs=n_jobs)
+def _leakage_scores(df, schema, target, ctx) -> Dict[str, Any]:
+	"""How well one decision tree predicts the target from each column alone. The result of the leakage analysis plus its notes."""
+	from sklearn.model_selection import cross_val_score
+	from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+	notes: List[str] = []
+	X, y, task = _model_data(df, schema, target, ctx, notes)
+	classification = task in CLASSIFICATION_TASKS
+	kind = DecisionTreeClassifier if classification else DecisionTreeRegressor
+	metric = "balanced_accuracy" if classification else "r2"
+	cv = _cv(task, y, ctx.random_state)
+	scores, sure, failed = {}, {}, []
+	for origin, cols in _origins(X, schema).items():
+		model = kind(min_samples_leaf=LEAKAGE_LEAF, random_state=ctx.random_state)
+		try:
+			vals = cross_val_score(model, X[cols], y, cv=cv, scoring=metric, error_score="raise")
+		except ValueError as exc:
+			failed.append("%s (%s)" % (origin, exc))
+			continue
+		scores[origin] = float(np.nanmean(vals))
+		# above the threshold by more than the spread between folds
+		sure[origin] = scores[origin] - float(np.nanstd(vals, ddof=1)) / math.sqrt(len(vals)) > LEAKAGE_THRESHOLD
+	if failed:
+		notes.append("could not score: " + "; ".join(failed))
+	ordered = _sorted_desc(scores)
+	# a date never gives away the answer: it is known in advance
+	flagged = [c for c in ordered if sure[c] and schema.role(c) != R.DATETIME]
+	return {"data": {"metric": metric, "threshold": LEAKAGE_THRESHOLD, "cv": CV_FOLDS,
+	                 "scores": ordered, "flagged": flagged}, "notes": notes}
 
 
 def _leakage(df, schema, target, ctx, res, writer):
-	from sklearn.model_selection import cross_val_score
-	X, y, task = _model_data(df, schema, target, ctx, res)
-	metric = "r2" if task == TaskType.REGRESSION else "balanced_accuracy"
-	cv = _cv(task, y, ctx.random_state)
-	scores, failed = {}, []
-	for origin, cols in _origins(X.columns).items():
-		model = _forest(task, LEAKAGE_TREES, ctx.random_state, len(X))
+	found = _shared(ctx, "leakage", target, lambda: _leakage_scores(df, schema, target, ctx))
+	res.data = found["data"]
+	res.notes.extend(found["notes"])
+
+
+def _predict(df, schema, target, ctx) -> Tuple[Dict[str, Any], List[str]]:
+	def compute():
+		found = _shared(ctx, "leakage", target, lambda: _leakage_scores(df, schema, target, ctx))
+		excluded = [c for c in found["data"]["flagged"] if c not in set(ctx.keep_columns)]
+		links = _links(df, schema, target, ctx)[0]
 		try:
-			vals = cross_val_score(model, X[cols], y, cv=cv, scoring=metric, error_score="raise")
-			scores[origin] = float(np.nanmean(vals))
-		except ValueError as exc:
-			failed.append("%s (%s)" % (origin, exc))
-	if failed:
-		res.notes.append("could not score: " + "; ".join(failed))
-	ordered = _sorted_desc(scores)
-	flagged = [c for c, s in ordered.items() if s is not None and s > LEAKAGE_THRESHOLD]
-	res.data = {"metric": metric, "threshold": LEAKAGE_THRESHOLD, "cv": CV_FOLDS,
-	            "scores": ordered, "flagged": flagged}
+			return M.run_prediction(df, schema, target, excluded, links, ctx.max_model_rows, ctx.random_state)
+		except M.NotTestable as exc:
+			return str(exc)
+	found = _shared(ctx, "prediction", target, compute)
+	if isinstance(found, str):
+		raise _Skip(found)
+	return found
+
+
+def _prediction(df, schema, target, ctx, res, writer):
+	data, notes = _predict(df, schema, target, ctx)
+	res.data = data
+	res.notes.extend(notes)
 
 
 def _feature_importance(df, schema, target, ctx, res, writer):
-	X, y, task = _model_data(df, schema, target, ctx, res)
-	model = _forest(task, RF_TREES, ctx.random_state, len(X), balanced=True).fit(X, y)
-	agg: Dict[str, float] = {}
-	for col, imp in zip(X.columns, model.feature_importances_):
-		o = encoded_feature_origin(col)
-		agg[o] = agg.get(o, 0.0) + float(imp)
-	ordered = _sorted_desc(agg)
-	res.data = {"importances": ordered}
+	data, _ = _predict(df, schema, target, ctx)
+	res.data = {"importances": _sorted_desc({m: c["drop"] for c in data["columns"] for m in c["members"]})}
+	res.notes.append("loss on held-out rows when the column, together with its near-copies, is scrambled")
 	if ctx.make_plots:
-		_plot_bar_scores(writer, ordered, "importances", "Feature Importances (%s)" % target,
-		                 "Importance Score", res.notes)
+		shown = data["columns"][:P.MAX_PLOT_COLUMNS]
+		if len(data["columns"]) > len(shown):
+			res.notes.append("plot shows the top %d of %d columns" % (len(shown), len(data["columns"])))
+		writer.save(P.importance_bars(shown, target, data["metric"]), "importances")
 
 
-def _sensitivity(df, schema, target, ctx, res, writer):
-	from sklearn.inspection import permutation_importance
-	from sklearn.model_selection import train_test_split
-	X, y, task = _model_data(df, schema, target, ctx, res)
-	stratify = y if (task in CLASSIFICATION_TASKS and y.value_counts().min() >= 2) else None
-	try:
-		X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, random_state=ctx.random_state,
-		                                          stratify=stratify)
-	except ValueError:
-		X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25, random_state=ctx.random_state)
-	if task in CLASSIFICATION_TASKS and y_tr.nunique() < 2:
-		raise _Skip("training split has a single class")
-	model = _forest(task, RF_TREES, ctx.random_state, len(X), balanced=True).fit(X_tr, y_tr)
-	scoring = "r2" if task == TaskType.REGRESSION else "balanced_accuracy"
-	pi = permutation_importance(model, X_te, y_te, n_repeats=PERMUTATION_REPEATS,
-	                            random_state=ctx.random_state, scoring=scoring)
-	agg: Dict[str, float] = {}
-	for col, imp in zip(X.columns, pi.importances_mean):
-		o = encoded_feature_origin(col)
-		agg[o] = agg.get(o, 0.0) + float(imp)
-	res.notes.append("permutation importance (%s) on a held-out 25%% split, %d repeats"
-	                 % (scoring, PERMUTATION_REPEATS))
-	res.data = {"importances": _sorted_desc(agg)}
+def _target_by_column(df, schema, target, ctx, res, writer):
+	columns = [c for c in schema.feature_columns(exclude=[target]) if c in df.columns]
+	res.data = C.target_by_column(df, schema, target, columns)
 
 
 def _mutual_info(df, schema, target, ctx, res, writer):
 	from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
-	X, y, task = _model_data(df, schema, target, ctx, res)
+	X, y, task = _model_data(df, schema, target, ctx, res.notes)
+	if task in CLASSIFICATION_TASKS and y.value_counts().max() < 2:
+		raise _Skip("every row has a different target value")
 	mask = np.array([c in schema.columns and schema.role(c) in (R.CATEGORICAL, R.BOOLEAN) for c in X.columns])
 	fn = mutual_info_regression if task == TaskType.REGRESSION else mutual_info_classif
 	mi = fn(X.to_numpy(dtype=float), y.to_numpy(), discrete_features=mask, random_state=ctx.random_state)
-	agg: Dict[str, float] = {}
-	for col, v in zip(X.columns, mi):
-		o = encoded_feature_origin(col)
-		agg[o] = max(agg.get(o, -math.inf), float(v))
-	res.data = {"scores": _sorted_desc(agg)}
+	by_column = dict(zip(X.columns, mi))
+	res.data = {"scores": _sorted_desc({c: max(float(by_column[e]) for e in encoded)
+	                                    for c, encoded in _origins(X, schema).items()})}
 
 
 # ---------------------------------------------------------------------------
@@ -772,14 +810,18 @@ def get_analyses() -> List[AnalysisSpec]:
 		_make_spec("distribution_plots", "Distribution Plots", FLAG_PLOTS, False,
 		           _need((R.NUMERIC, R.CATEGORICAL, R.BOOLEAN), "no numeric, categorical or boolean columns",
 		                 include_targets=True), _distribution_plots),
+		_make_spec("column_charts", "Column Charts", FLAG_ALWAYS, False,
+		           _need((R.NUMERIC, R.CATEGORICAL, R.BOOLEAN, R.DATETIME), "no column with values to draw",
+		                 include_targets=True), _column_charts),
 		_make_spec("target_summary", "Target Summary", FLAG_ALWAYS, True,
 		           _target_summary_applicable, _target_summary),
 		_make_spec("association", "Feature-Target Association", FLAG_STATS, True,
 		           _per_target_applicable, _association),
 		_make_spec("leakage", "Target Leakage", FLAG_LEAKAGE, True, _per_target_applicable, _leakage),
+		_make_spec("prediction", "Prediction Test", FLAG_STATS, True, _per_target_applicable, _prediction),
+		_make_spec("target_by_column", "Target by Column", FLAG_ALWAYS, True,
+		           _per_target_applicable, _target_by_column),
 		_make_spec("feature_importance", "Feature Importance", FLAG_STATS, True,
 		           _per_target_applicable, _feature_importance),
-		_make_spec("sensitivity", "Sensitivity (Permutation Importance)", FLAG_STATS, True,
-		           _per_target_applicable, _sensitivity),
 		_make_spec("mutual_info", "Mutual Information", FLAG_STATS, True, _per_target_applicable, _mutual_info),
 	]
