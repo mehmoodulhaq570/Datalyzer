@@ -1,6 +1,7 @@
 # Plan: correct charts, simpler flow, new frontend
 
 Status: waiting for approval. No product code has been changed yet.
+Decided: command line only, no browser app.
 The mockup is in `docs/mockup.html`.
 
 ## Summary
@@ -11,7 +12,7 @@ The structure of the code is good. The problems are in what users see and in a f
 2. **The flow asks too much.** There are 25+ command-line options, then about 280 lines of terminal output and a report with 26 images.
 3. **Some bugs are serious.** One deletes the user's own image files.
 
-I propose fixing the bugs and numbers first, then replacing the frontend with three steps: choose a file, check the columns, read the results.
+I propose fixing the bugs and numbers first, then cutting the terminal output to a short answer and rebuilding the saved report.
 
 ## How I checked
 
@@ -71,19 +72,9 @@ One combined chart per column replaces the histogram, box, violin and QQ images.
 
 ## New flow
 
-```
-smart-datalyzer            opens the app in your browser, on your own computer
-   1. Choose file          drop a file
-   2. Check columns        confirm the types, pick what to predict
-   3. Results              verdict, what to fix, what matters, each column
-```
-
-- Files stay on the computer. The app only listens locally and works without internet.
-- "Save report" writes one HTML file with everything inside, so it can be emailed.
-- The verdict replaces the 0-100 score on screen: can the target be predicted better than guessing, and what should be fixed first. The score stays in the JSON file so existing scripts keep working.
-- Test results such as VIF and normality move to a closed "All test results" section.
-
-The command line stays for scripts, with about 15 lines of output:
+1. Run one command with the file and what you want to predict.
+2. Read a short answer in the terminal, about 15 lines.
+3. Open the report for the charts and details.
 
 ```
 $ smart-datalyzer churn.csv --target churn
@@ -96,12 +87,20 @@ Fix first
   total_charges  Repeats tenure and monthly charges. Drop it
 
 Linked to churn
-  contract, tenure_months, monthly_charges
+  contract          8.9  ##################
+  tenure_months     4.2  #########
+  monthly_charges   1.7  ###
+  No clear link: signup_date, total_charges, support_calls, region, income
 
 Report: reports/report.html
 ```
 
-Old commands such as `smart-datalyzer churn.csv churn` keep working. `--details` shows everything.
+- **Verdict instead of the 0-100 score:** can the target be predicted better than guessing, and what to fix first. The score stays in the JSON file so existing scripts keep working.
+- **Spelling mistakes stop the run:** "no column named chrun. Did you mean churn?"
+- **One option for column types:** `--type support_calls=number --type region=ignore` replaces the six separate options.
+- **Report in one file:** charts are inside `report.html`, so it can be emailed.
+- **Technical results** such as VIF and normality move to a closed "All test results" section.
+- **Old commands keep working**, such as `smart-datalyzer churn.csv churn`. `--details` prints everything.
 
 ## Build steps
 
@@ -122,26 +121,19 @@ Each step is its own pull request, and the tests must pass before the next one s
 - New single-file report using the approved design (bug 9). PNG files only with `--png`.
 - Done when: the report opens from an email attachment and matches the mockup in light, dark and phone sizes.
 
-**Step 4. The app**
-- Local server and the three screens, using the same charts and styles as the report.
-- Safe by default: local only, a private link per session, a file size limit, uploads deleted on exit.
-- Done when: browser tests cover the full path, a wrong file type, a multi-sheet Excel file and a column type change.
-
-**Step 5. Command line, README, release**
-- Short output, `--target`, `--details`, README with screenshots, version 0.3.0.
+**Step 4. Command line, README, release**
+- Short output, `--target`, `--type` and `--details`, README with screenshots, version 0.3.0.
+- Done when: every command in the current README still works.
 
 ## Not included
 
-Hosting online, user accounts, training or exporting models, and connecting to databases.
+A browser app, hosting online, training or exporting models, and connecting to databases.
 
 ## Risks
 
 - **Changed numbers:** importance and outlier results will differ from 0.2.0. The release notes will say why.
-- **New dependency:** the app needs a small web server package (Flask). It installs with the tool, so one command is enough.
 - **Wide files:** shuffling every column is slow with hundreds of columns. I will cap the rows and columns used, and say so on screen.
 
-## Decisions for you
+## Decision for you
 
-1. **App or report only?** I recommend the local app. Without it, skip step 4 and choose columns through options.
-2. **Verdict instead of the 0-100 score on screen?** I recommend yes.
-3. **Does the mockup look right?** Tell me what to change before I build.
+Does the mockup look right? Tell me what to change, or approve it and I will start step 1.
