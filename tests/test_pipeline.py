@@ -263,6 +263,18 @@ def test_cache_key_depends_on_file_identity_and_options(data_file, tmp_path):
 	assert pipeline.cache_key(_opts(str(tmp_path / "nope.csv"), tmp_path)) is None
 
 
+def test_cache_from_older_version_is_not_reused(fakes, data_file, tmp_path, monkeypatch):
+	fakes.specs = [_ok_spec("overview")]
+	opts = _opts(data_file, tmp_path, use_cache=True)
+	current = pipeline.CACHE_VERSION
+	assert current >= 2  # version 1 caches hold results from before the loader fixes
+	monkeypatch.setattr(pipeline, "CACHE_VERSION", current - 1)
+	pipeline.run_pipeline(opts)
+	monkeypatch.setattr(pipeline, "CACHE_VERSION", current)
+	res = pipeline.run_pipeline(opts)
+	assert res.source["from_cache"] is False and fakes.load_calls == 2
+
+
 def test_corrupt_cache_is_ignored(fakes, data_file, tmp_path):
 	calls = []
 	fakes.specs = [_ok_spec("overview", calls=calls)]
