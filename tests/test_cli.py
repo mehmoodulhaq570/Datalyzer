@@ -18,6 +18,7 @@ from datalyzer.contracts import (
 	Results,
 	SchemaOverrides,
 	TaskType,
+	UnknownColumnError,
 )
 
 
@@ -68,7 +69,7 @@ def captured(monkeypatch, fake_loader):
 
 
 def _opts(argv):
-	args = cli.build_parser().parse_args(argv)
+	args = cli.build_parser().parse_intermixed_args(argv)
 	return cli.options_from_args(args)
 
 
@@ -76,38 +77,56 @@ def _opts(argv):
 # Argument mapping
 # ---------------------------------------------------------------------------
 
-def test_no_flags_enables_everything():
-	opts, defaulted = _opts(["data.csv"])
-	assert defaulted is True
+def test_no_flags_runs_every_check_and_the_report():
+	opts = _opts(["data.csv"])
 	assert opts.targets == []
-	assert all([opts.stats, opts.outliers, opts.leakage, opts.imbalance, opts.plots, opts.report])
+	assert all([opts.stats, opts.outliers, opts.leakage, opts.imbalance, opts.report, opts.strict])
+	assert not opts.plots and not opts.pdf  # extra files only on request
 	assert opts.output_dir == "reports" and opts.use_cache is True
 	assert opts.load == LoadOptions() and opts.overrides == SchemaOverrides()
 
 
-def test_auto_enables_everything_without_default_message():
-	opts, defaulted = _opts(["data.csv", "y", "--stats", "--auto"])
-	assert defaulted is False
+def test_auto_enables_everything():
+	opts = _opts(["data.csv", "y", "--stats", "--auto"])
 	assert all([opts.stats, opts.outliers, opts.leakage, opts.imbalance, opts.plots, opts.report])
 
 
 def test_explicit_flags_select_only_those():
-	opts, defaulted = _opts(["data.csv", "y1", "y2", "--stats", "--leakage"])
-	assert defaulted is False
+	opts = _opts(["data.csv", "y1", "y2", "--stats", "--leakage"])
 	assert opts.targets == ["y1", "y2"]
 	assert (opts.stats, opts.leakage) == (True, True)
 	assert (opts.outliers, opts.imbalance, opts.plots, opts.report) == (False, False, False, False)
-	opts, _ = _opts(["data.csv", "--outliers", "--report"])
+	opts = _opts(["data.csv", "--outliers", "--report"])
 	assert opts.outliers and opts.report and not opts.stats
 
 
-def test_report_alone_runs_all_analyses():
-	opts, _ = _opts(["data.csv", "--report"])
-	assert opts.report and opts.stats and opts.plots
+def test_plots_and_pdf_add_files_without_switching_checks_off():
+	opts = _opts(["data.csv", "--plots", "--pdf"])
+	assert opts.plots and opts.pdf and opts.report and opts.stats and opts.leakage
+
+
+def test_target_option_and_older_form_combine():
+	assert _opts(["data.csv", "--target", "y"]).targets == ["y"]
+	assert _opts(["--target", "y", "data.csv"]).targets == ["y"]
+	assert _opts(["data.csv", "y", "-t", "y", "-t", "z z"]).targets == ["y", "z z"]
+
+
+def test_type_option_maps_every_type():
+	opts = _opts(["data.csv", "--type", "a=number", "--type", "b=Category", "--type", "c=date", "--type", "d=text",
+		"--type", "e=id", "--type", "f=ignore", "--type", "x=y=number", "--keep", "k"])
+	assert opts.overrides == SchemaOverrides(numeric_cols=["a", "x=y"], categorical_cols=["b"], datetime_cols=["c"],
+		text_cols=["d"], id_cols=["e"], ignore_cols=["f"], keep_cols=["k"])
+
+
+@pytest.mark.parametrize("bad", ["a", "a=", "=number", "a=integer"])
+def test_wrong_type_option_is_explained(bad, capsys):
+	with pytest.raises(SystemExit) as e:
+		_opts(["data.csv", "--type", bad])
+	assert e.value.code == 2 and "column=type" in capsys.readouterr().err
 
 
 def test_overrides_task_and_loading_options():
-	opts, _ = _opts([
+	opts = _opts([
 		"data.xlsx", "price", "--task", "regression", "--id-cols", "id", "uuid", "--cat-cols", "zip",
 		"--num-cols", "n", "--date-cols", "d1", "d2", "--text-cols", "notes", "--ignore", "junk",
 		"--sheet", "Sales", "--encoding", "latin-1", "--sep", ";", "--max-rows", "500",
@@ -122,7 +141,7 @@ def test_overrides_task_and_loading_options():
 
 
 def test_legacy_underscore_flags():
-	opts, _ = _opts(["data.csv", "y", "--max_rows", "10", "--output_dir", "res"])
+	opts = _opts(["data.csv", "y", "--max_rows", "10", "--output_dir", "res"])
 	assert opts.load.max_rows == 10 and opts.output_dir == "res"
 
 
@@ -148,20 +167,32 @@ def test_main_runs_pipeline_and_renders(out, captured):
 	opts = captured["options"]
 	assert opts.targets == ["target"] and opts.overrides.id_cols == ["id"]
 	text = out.getvalue()
-	assert "Running all analyses by default" in text
-	assert "SUMMARY" in text
+	assert "3 rows, 2 columns" in text and "SUMMARY" not in text
+	assert len(text.splitlines()) < 12
 
 
-def test_main_profiling_mode_message(out, captured):
-	assert cli.main(["data.csv", "--stats"]) == 0
-	assert captured["options"].targets == []
-	assert "profiling" in out.getvalue()
+def test_details_prints_everything(out, captured):
+	assert cli.main(["data.csv", "--details"]) == 0
+	assert "SUMMARY" in out.getvalue() and "3 rows, 2 columns" in out.getvalue()
+
+
+def test_target_taken_by_a_list_option_is_pointed_out(out, captured):
+	assert cli.main(["data.csv", "--id-cols", "id", "churn"]) == 0
+	assert "--target churn" in out.getvalue()
+
+
+def test_unknown_column_stops_with_suggestion(out, fake_loader, monkeypatch):
+	def missing(options, on_step=None):
+		raise UnknownColumnError("chrun", "churn", ["id", "churn"])
+	monkeypatch.setattr(pipeline, "run_pipeline", missing)
+	assert cli.main(["data.csv", "--target", "chrun"]) == 2
+	assert 'There is no column named "chrun". Did you mean "churn"?' in out.getvalue()
 
 
 def test_data_load_error_exit_code_2(out, fake_loader, tmp_path):
 	code = cli.main([str(tmp_path / "missing.csv"), "--no-cache", "--output_dir", str(tmp_path / "o")])
 	assert code == 2
-	assert "could not be loaded" in out.getvalue()
+	assert "could not be read" in out.getvalue()
 
 
 def test_unexpected_error_exit_code_1(out, fake_loader, monkeypatch):

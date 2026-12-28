@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 license = { text = "MIT" }
 name = "smart-datalyzer"
-version = "0.2.0"
-description = "Data analysis and reporting toolkit"
+version = "0.3.0"
+description = "Check whether a data file is ready for a model: what to fix, and which columns matter"
 authors = [
     { name = "Mehmood Ul Haq", email = "mehmoodulhaq1040@gmail.com" }
 ]
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
@@ -31,11 +31,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-pdf = ["pdfkit"]
+pdf = []
 parquet = ["pyarrow"]
 excel = ["openpyxl", "xlrd"]
-all = ["pdfkit", "pyarrow", "openpyxl", "xlrd"]
-dev = ["pytest", "pyarrow"]
+all = ["pyarrow", "openpyxl", "xlrd"]
+dev = ["pytest", "pytest-xdist", "pyarrow"]
 
 [project.urls]
 Homepage = "https://github.com/mehmoodulhaq570/smart-datalyzer"

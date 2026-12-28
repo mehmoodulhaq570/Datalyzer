@@ -10,6 +10,7 @@ terminal and in report.html, so the two can never disagree. It only reads
 	 "targets": [{
 	     "name", "task", "verdict",          # yes | weak | no | unsure | untested
 	     "headline", "detail",
+	     "claim",                            # the headline without what matters: "You can predict churn"
 	     "short",                            # "69% right", "off by 2.1"
 	     "guess_short",                      # "guessing gets 50%", "guessing is off by 6.5"
 	     "meter": {"value": 0-1, "left", "right"} | None,
@@ -93,12 +94,12 @@ def _target_story(results: Results, info: Any) -> Dict[str, Any]:
 	d = r.data if r is not None and r.status == "ok" else {}
 	story: Dict[str, Any] = {
 		"name": name, "task": TaskType(info.task).value, "verdict": d.get("verdict") or "untested",
-		"headline": "", "detail": "", "short": "", "guess_short": "", "meter": None,
+		"headline": "", "claim": "", "detail": "", "short": "", "guess_short": "", "meter": None,
 		"matters": [], "repeats": [], "no_link": [], "excluded": [str(c) for c in d.get("excluded") or []],
 		"unit": "", "caveats": [],
 	}
 	if not d:
-		story["headline"] = "{} was not tested".format(name)
+		story["headline"] = story["claim"] = "{} was not tested".format(name)
 		reason = (r.reason if r is not None else None) or "the prediction test was not part of this run"
 		story["detail"] = "Reason: {}.".format(str(reason).rstrip("."))
 		return story
@@ -114,7 +115,8 @@ def _target_story(results: Results, info: Any) -> Dict[str, Any]:
 			story["no_link"].extend(members)
 
 	_scores(story, d)
-	story["headline"] = _headline(name, story["verdict"], story["matters"])
+	story["claim"] = _claim(name, story["verdict"])
+	story["headline"] = _headline(story["claim"], story["verdict"], story["matters"])
 	story["caveats"] = _caveats(story, d)
 	return story
 
@@ -139,15 +141,20 @@ def _scores(story: Dict[str, Any], d: Dict[str, Any]) -> None:
 		story["unit"] = "Points of accuracy lost when a column is scrambled"
 
 
-def _headline(name: str, verdict: str, matters: List[Dict[str, Any]]) -> str:
-	if verdict == "no":
-		return "This file does not predict {}".format(name)
-	if verdict == "unsure":
-		return "Too few rows to tell if {} can be predicted".format(name)
-	text = ("You can partly predict {}" if verdict == "weak" else "You can predict {}").format(name)
+def _claim(name: str, verdict: str) -> str:
+	return {
+		"no": "This file does not predict {}",
+		"unsure": "Too few rows to tell if {} can be predicted",
+		"weak": "You can partly predict {}",
+	}.get(verdict, "You can predict {}").format(name)
+
+
+def _headline(claim: str, verdict: str, matters: List[Dict[str, Any]]) -> str:
+	if verdict in ("no", "unsure") or not matters:
+		return claim
 	if len(matters) == 1:
-		return "{}, using {}".format(text, matters[0]["name"])
-	return "{}, and {} matters most".format(text, matters[0]["name"]) if matters else text
+		return "{}, using {}".format(claim, matters[0]["name"])
+	return "{}, and {} matters most".format(claim, matters[0]["name"])
 
 
 def _caveats(story: Dict[str, Any], d: Dict[str, Any]) -> List[str]:
