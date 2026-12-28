@@ -5,4 +5,4 @@ include SECURITY.md
 include requirements.txt
 include pyproject.toml
 recursive-include datalyzer *.py
-recursive-include datalyzer/templates *.html
+recursive-include datalyzer/templates *.html *.css *.woff2 *.txt
