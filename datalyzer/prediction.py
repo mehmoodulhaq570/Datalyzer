@@ -22,6 +22,7 @@ How a decision is made
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
@@ -377,6 +378,14 @@ def _testable_rows(X: pd.DataFrame, y: pd.Series, classification: bool,
 	return X[mask], np.searchsorted(kept, codes[mask]), [classes[i] for i in kept], n_folds
 
 
+def _is_year(s: pd.Series, name: str) -> bool:
+	"""A whole-number column called year, model_year, ... with values that can be years."""
+	if not re.search(r"(^|[^a-z])(year|yr)$", str(name).strip().lower()):
+		return False
+	values = pd.to_numeric(s, errors="coerce").dropna()
+	return len(values) > 0 and bool(values.between(1500, 2200).all() and (values % 1 == 0).all())
+
+
 def run_prediction(df: pd.DataFrame, schema: DatasetSchema, target: str, excluded: Sequence[str] = (),
 		links: Optional[Dict[str, Dict[str, Any]]] = None, max_rows: Optional[int] = None,
 		random_state: int = 42) -> Tuple[Dict[str, Any], List[str]]:
@@ -391,7 +400,8 @@ def run_prediction(df: pd.DataFrame, schema: DatasetSchema, target: str, exclude
 	classification = schema.target(target).task in CLASSIFICATION_TASKS
 	features = [c for c in schema.feature_columns(exclude=[target] + list(excluded)) if c in df.columns]
 	if not features and excluded:
-		raise NotTestable("every usable column gives away the answer: " + ", ".join(excluded))
+		raise NotTestable("every usable column gives away the answer ({}). Use --keep if you know {} before {}".format(
+			", ".join(excluded), "it" if len(excluded) == 1 else "them", target))
 	X, y = prepare_model_data(df, schema, target, max_rows, random_state, exclude=excluded)
 	available = int(df[target].notna().sum())
 	if max_rows is not None and available > max_rows:
@@ -422,7 +432,7 @@ def run_prediction(df: pd.DataFrame, schema: DatasetSchema, target: str, exclude
 	_drop_stand_ins(problem, test, columns, positions, relations, scale)
 	_name_repeats(columns, relations, linked)
 
-	dates = [c for c in features if schema.role(c) == R.DATETIME]
+	dates = [c for c in features if schema.role(c) == R.DATETIME or _is_year(df[c], c)]
 	data = dict(summary, metric="balanced_accuracy" if classification else "mae", verdict=verdict,
 		rows_used=int(len(y)), folds=int(n_folds), excluded=list(excluded),
 		time_column=dates[0] if dates else None, columns=columns)

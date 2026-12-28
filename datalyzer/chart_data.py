@@ -167,6 +167,7 @@ def number_chart(values: np.ndarray) -> Optional[Dict[str, Any]]:
 	hist = np.histogram(np.clip(x, edges[0], edges[-1]), bins=edges)[0]
 	return {"kind": "histogram", "scale": "log" if log else "linear", "edges": edges.tolist(),
 		"counts": hist.tolist(), "median": float(np.median(x)),
+		"min": float(x.min()), "max": float(x.max()),  # the edges are rounded outwards, these are the real ends
 		"outliers": S.iqr_outliers(pd.Series(x))["count"]}
 
 

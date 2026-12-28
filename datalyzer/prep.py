@@ -82,8 +82,10 @@ def boolean_to_float(s: pd.Series) -> pd.Series:
 	return labels.map(mapping).astype(float)
 
 
-_FALSE_WORDS = frozenset(("false", "0", "0.0", "no", "n", "f", "off", "non", "none", "never", "negative", "neg", "nein"))
-_TRUE_WORDS = frozenset(("true", "1", "1.0", "yes", "y", "t", "on", "positive", "pos", "oui", "si", "ja"))
+_FALSE_WORDS = frozenset(("false", "0", "0.0", "no", "n", "f", "off", "non", "none", "never", "negative", "neg", "nein",
+	"nej", "nie", "não", "nao", "нет", "ні", "hayır", "hayir", "nahi", "nahin", "نہیں", "لا", "否", "いいえ"))
+_TRUE_WORDS = frozenset(("true", "1", "1.0", "yes", "y", "t", "on", "positive", "pos", "oui", "si", "ja",
+	"sí", "sim", "tak", "да", "так", "evet", "haan", "ہاں", "نعم", "是", "はい"))
 
 
 def two_way_order(labels: Iterable[str], counts: Optional[Dict[str, int]] = None) -> List[str]:

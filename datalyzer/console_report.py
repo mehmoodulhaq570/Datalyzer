@@ -57,7 +57,8 @@ def render_summary(results: Results, console: Any = None) -> None:
 	def line(text: str = "") -> None:
 		console.print(text, soft_wrap=True, highlight=False)
 
-	size = "{:,} rows, {:,} columns".format(story["rows"], story["cols"])
+	size = "{:,} row{}, {:,} column{}".format(
+		story["rows"], "" if story["rows"] == 1 else "s", story["cols"], "" if story["cols"] == 1 else "s")
 	line("[bold]{}[/bold]  [dim]{}[/dim]".format(_esc(story["file"]), size))
 	if source.get("truncated"):
 		line("[yellow]Only the first {:,} rows were read (--max-rows).[/yellow]".format(story["rows"]))

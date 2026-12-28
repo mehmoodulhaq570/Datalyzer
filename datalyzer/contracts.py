@@ -294,7 +294,8 @@ Dataset-level (per_target=False):
   column_charts       FLAG_ALWAYS   (NUMERIC, CATEGORICAL, BOOLEAN, DATETIME; targets included)
       {"columns": {col: {
           "kind": "histogram",  "scale": "linear" | "log", "edges": [n+1 floats], "counts": [n ints],
-                                "median": float, "outliers": int
+                                "median": float, "min": float, "max": float, "outliers": int
+                                # edges are rounded for the axis: show min and max as the range
           "kind": "bars",       "labels": [str], "counts": [int], "other": int, "n_unique": int
                                 # numeric-looking labels in numeric order, others by count; at most 12,
                                 # the rest summed in "other"
@@ -321,7 +322,7 @@ Per-target (per_target=True, target set):
        "verdict": "yes" | "weak" | "no" | "unsure",
        "rows_used", "folds",
        "excluded": [col, ...],              # left out because they give away the target
-       "time_column": col | None,           # a DATETIME feature is present: random test rows flatter the score
+       "time_column": col | None,           # a date or year feature is present: random test rows flatter the score
        "columns": [{"name", "members": [col, ...], "drop", "drop_std",
                     "status": "matters" | "repeats" | "no_link", "repeats": col | None}, ...]}
       # One entry per group of near-copies, named after its strongest member, sorted by drop.

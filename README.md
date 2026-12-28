@@ -18,12 +18,12 @@ smart-datalyzer churn.csv --target churn
 ```
 churn.csv  1,500 rows, 10 columns
 
-You can predict churn: 69% right  guessing gets 50%
+You can predict churn: 67% right  guessing gets 50%
 
 Depends on
-  contract         ━━━━━━━━━━━━━━━━━━  8.9
-  tenure_months    ━━━━━━━━  4.2
-  monthly_charges  ━━━  1.7
+  contract         ━━━━━━━━━━━━━━━━━━  7.7
+  tenure_months    ━━━━━━━━━━  4.2
+  monthly_charges  ━━━━  1.7
 
 Fix first
   income         12.2% missing. Fill with the median
@@ -181,6 +181,7 @@ Fixed:
 - Your own PNG files in the output's `plots` folder are no longer deleted.
 - A mistyped column name stops the run and suggests the right one.
 - Analysing two files into one folder no longer leaves the wrong report behind.
+- A saved result is never reused after the tool itself has changed.
 - No crash on terminals that are not UTF-8.
 - Saved results moved out of the report folder, so opening someone else's report folder is safe.
 

@@ -215,3 +215,30 @@ def test_two_columns_that_are_almost_always_no_are_not_copies():
 def test_task_types_are_as_intended(tmp_path):
 	results = run(churn(0, 200), "churn", tmp_path)
 	assert results.schema.target("churn").task == TaskType.BINARY
+
+
+def test_report_shows_the_real_range_not_the_axis(tmp_path):
+	"""Chart edges are rounded outwards; the text under a chart must not repeat them as facts."""
+	path = tmp_path / "prices.csv"
+	rng = np.random.default_rng(3)
+	price = np.clip(rng.lognormal(7.5, 0.8, 800), 326, 18823).round()
+	price[0], price[1] = 326, 18823
+	pd.DataFrame({"price": price}).to_csv(path, index=False)
+	from datalyzer.pipeline import run_pipeline
+	from datalyzer.contracts import RunOptions
+	res = run_pipeline(RunOptions(path=str(path), output_dir=str(tmp_path / "out"), use_cache=False))
+	chart = res.ok("column_charts").data["columns"]["price"]
+	assert (chart["min"], chart["max"]) == (326, 18823)
+	assert "326 to 18,823" in (tmp_path / "out" / "report.html").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("no,yes", [("No", "Yes"), ("нет", "да"), ("nein", "ja"), ("não", "sim")])
+def test_yes_is_the_highlighted_answer_in_other_languages(no, yes):
+	from datalyzer.prep import two_way_order
+	assert two_way_order([yes, no], {yes: 9, no: 1}) == [no, yes]
+
+
+def test_a_year_column_counts_as_time():
+	from datalyzer.prediction import _is_year
+	assert _is_year(pd.Series([1999, 2004, None]), "model_year") and _is_year(pd.Series([2001]), "Year")
+	assert not _is_year(pd.Series([1, 2, 3]), "year") and not _is_year(pd.Series([2001]), "yearly_income")

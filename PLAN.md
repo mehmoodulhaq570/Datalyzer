@@ -1,6 +1,6 @@
 # Plan: correct charts, simpler flow, new frontend
 
-Status: approved on 2026-12-28. Being built.
+Status: approved and built on 2026-12-28. Every step is done except publishing 0.3.0 to PyPI.
 Decided: command line only, no browser app.
 The mockup is in `docs/mockup.html`. The plan was corrected after a second review on 18 public datasets, see "Second review".
 
@@ -105,6 +105,11 @@ The vision in the README is "is my data ready for a model, with minimal effort".
 
 - The report must also work for: no target, several targets, more than two classes, a number target, 60+ columns and very long column names.
 - With no target, the top says what to fix and how to add a target.
+
+### Changed while building
+
+- The example now shows 67% instead of the mockup's 69%, because the final test model is slightly different.
+- The cache follows the code itself instead of a version number that someone must remember to raise.
 
 ## New flow
 

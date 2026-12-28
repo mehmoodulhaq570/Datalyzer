@@ -274,7 +274,7 @@ def _others(story: Dict[str, Any]) -> List[Dict[str, Any]]:
 		same: Dict[Any, List[str]] = {}
 		for r in story["repeats"]:
 			same.setdefault(r["of"], []).append(r["name"])
-		lines = ["{} {} {}".format(listing(names, 4), "repeats" if len(names) == 1 else "repeat", of or "other columns")
+		lines = ["{} {} nothing beyond {}".format(listing(names, 4), "adds" if len(names) == 1 else "add", of or "other columns")
 			for of, names in same.items()]
 		extra = ["{} more".format(len(lines) - 4)] if len(lines) > 4 else []
 		out.append({"label": "Already covered by another column", "text": charts.soft(", ".join(lines[:4] + extra))})
@@ -346,6 +346,8 @@ def column_tags(results: Results) -> Dict[str, Tuple[str, str]]:
 			missing = info.missing_pct if info is not None else 0
 			if re.match(r"(remove|drop)\b", f.title, re.I):
 				text = "Remove"
+			elif f.category == "leakage":
+				text = "Check"
 			elif f.category in ("missing", "target_missing") and missing:
 				text = "{} missing".format(_missing(missing))
 			else:
@@ -402,7 +404,9 @@ def _type_name(role: Any, chart: Dict[str, Any]) -> str:
 def _facts(c: Dict[str, Any], missing: float, span: Dict[str, Any]) -> str:
 	gap = ", {} missing".format(_missing(missing)) if missing else ""
 	if c["kind"] == "histogram":
-		lo, hi = c["edges"][0], c["edges"][-1]
+		lo, hi = c.get("min"), c.get("max")
+		if not (_finite(lo) and _finite(hi)):
+			lo, hi = c["edges"][0], c["edges"][-1]
 		has_median = _finite(c.get("median"))
 		texts = numbers([lo, hi] + ([c["median"]] if has_median else []))
 		out = "{} to {}".format(*texts[:2]) + (", median {}".format(texts[2]) if has_median else "") + gap
@@ -463,7 +467,7 @@ def correlation_section(results: Results, story: Dict[str, Any]) -> Optional[Dic
 		first, second = second, first
 	if v >= 0.95:
 		title = "{} repeats {}".format(second, first)
-	elif v >= 0.8:
+	elif v >= 0.85:
 		title = "{} mostly repeats {}".format(second, first)
 	elif v >= 0.5:
 		title = "{} and {} tend to rise together".format(second, first)

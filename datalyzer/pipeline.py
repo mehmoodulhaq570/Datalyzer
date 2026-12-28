@@ -24,6 +24,7 @@ import sys
 import time
 import warnings
 from datetime import datetime
+from functools import lru_cache
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from datalyzer.contracts import (
@@ -39,11 +40,6 @@ from datalyzer.contracts import (
 
 __all__ = ["run_pipeline", "plan_analyses", "cache_key", "RunOptions", "Results"]
 
-# Bump when the shape of cached Results changes, or when a fix changes what the same
-# file produces (loader, stats, analyses), so stale caches are ignored.
-# 2: pandas 3 text columns, scipy 1.18 KS test and bracketed negatives fixed.
-# 3: prediction test, new outlier rule and chart data (0.3.0).
-CACHE_VERSION = 3
 MAX_CACHE_FILES = 50
 CACHE_ENV = "SMART_DATALYZER_CACHE"
 MANIFEST = ".smart-datalyzer.json"  # in the output folder: which files the last run wrote there
@@ -160,6 +156,17 @@ def plan_analyses(specs: List[AnalysisSpec], schema: Any, options: RunOptions) -
 	return plan
 
 
+@lru_cache(maxsize=1)
+def _code_fingerprint() -> str:
+	"""Changes whenever this package's code does, so a fix can never be hidden by a saved result."""
+	h = hashlib.sha256()
+	folder = os.path.dirname(os.path.abspath(__file__))
+	for name in sorted(n for n in os.listdir(folder) if n.endswith(".py")):
+		with open(os.path.join(folder, name), "rb") as f:
+			h.update(name.encode("utf-8") + b"\0" + f.read())
+	return h.hexdigest()
+
+
 def cache_key(options: RunOptions) -> Optional[str]:
 	"""sha256 of the file identity (abs path, size, mtime_ns) and the options that
 	affect results. File contents are never read. None when the file can't be stat'ed."""
@@ -168,7 +175,7 @@ def cache_key(options: RunOptions) -> Optional[str]:
 	except OSError:
 		return None
 	relevant = (
-		CACHE_VERSION,
+		_code_fingerprint(),
 		list(options.targets),
 		options.stats, options.outliers, options.leakage, options.imbalance, options.plots,
 		options.load,

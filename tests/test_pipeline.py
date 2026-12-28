@@ -299,16 +299,13 @@ def test_cache_key_depends_on_file_identity_and_options(data_file, tmp_path):
 	assert pipeline.cache_key(_opts(str(tmp_path / "nope.csv"), tmp_path)) is None
 
 
-def test_cache_from_older_version_is_not_reused(fakes, data_file, tmp_path, monkeypatch):
+def test_saved_result_of_other_code_is_not_reused(fakes, data_file, tmp_path, monkeypatch):
 	fakes.specs = [_ok_spec("overview")]
 	opts = _opts(data_file, tmp_path, use_cache=True)
-	current = pipeline.CACHE_VERSION
-	assert current >= 2  # version 1 caches hold results from before the loader fixes
-	monkeypatch.setattr(pipeline, "CACHE_VERSION", current - 1)
 	pipeline.run_pipeline(opts)
-	monkeypatch.setattr(pipeline, "CACHE_VERSION", current)
-	res = pipeline.run_pipeline(opts)
-	assert res.source["from_cache"] is False and fakes.load_calls == 2
+	assert pipeline.run_pipeline(opts).source["from_cache"] is True
+	monkeypatch.setattr(pipeline, "_code_fingerprint", lambda: "after a fix")
+	assert pipeline.run_pipeline(opts).source["from_cache"] is False
 
 
 def test_corrupt_cache_is_ignored(fakes, data_file, tmp_path):
@@ -410,7 +407,7 @@ CATALOGUE = {
 	                                          "missing_pct": 0.0}}},
 	"text_summary": {"columns": {"note": {"avg_length": 12.5, "max_length": 80, "top_words": [["hello", 4], "odd"]}}},
 	"scaling": {"columns": {"a": {"min": 0, "max": 5e7, "range": 5e7}}},
-	"outliers": {"method": "zscore>3", "columns": {"a": {"count": 4, "pct": 4.0, "examples": [100, 200]}}},
+	"outliers": {"method": "iqr", "columns": {"a": {"count": 4, "pct": 4.0, "examples": [100, 200]}}},
 	"normality": {"columns": {"a": {"skew": 0.1, "kurtosis": 3.2, "shapiro_p": 0.5, "dagostino_p": 0.4,
 	                                "ks_p": None, "is_normal": True}}},
 	"correlation": {"method": "spearman", "high_pairs": [{"a": "a", "b": "z", "value": 0.95}], "threshold": 0.9},
@@ -428,7 +425,6 @@ TARGET_CATALOGUE = {
 	"leakage": {"metric": "balanced_accuracy", "threshold": 0.95, "cv": 3, "scores": {"a": 0.99, "b": 0.5},
 	            "flagged": ["a"]},
 	"feature_importance": {"importances": {"a": 0.7, "b": 0.3}},
-	"sensitivity": {"importances": {"a": 0.2}},
 	"mutual_info": {"scores": {"a": 0.1, "b": None}},
 }
 

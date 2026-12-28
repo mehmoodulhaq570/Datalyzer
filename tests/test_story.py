@@ -34,7 +34,7 @@ def test_headline_never_oversells():
 	r = churn_results()
 	p = r.ok("prediction", "churn")
 	for verdict, text in (("no", "This file does not predict churn"),
-			("unsure", "Too few rows to tell if churn can be predicted"),
+			("unsure", "Too few examples to tell if churn can be predicted"),
 			("weak", "You can partly predict churn, and contract matters most")):
 		p.data["verdict"] = verdict
 		assert build_story(r)["headline"] == text
@@ -51,3 +51,10 @@ def test_no_target():
 def test_number_formats():
 	assert [fmt_number(v) for v in (1234567, 12.345, 0.04217, 0, 250.4)] == ["1,234,567", "12.3", "0.042", "0", "250"]
 	assert fmt_percent(0.999) == "over 99%" and fmt_percent(1.0) == "100%" and fmt_percent(0.685) == "69%"
+
+
+def test_repeated_id_is_a_caveat():
+	r = churn_results()
+	assert not any("customer_id" in c for c in build_story(r)["targets"][0]["caveats"])
+	r.schema.columns["customer_id"].n_unique = 300
+	assert any("Several rows share the same customer_id" in c for c in build_story(r)["targets"][0]["caveats"])

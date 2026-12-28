@@ -4,38 +4,31 @@ Last updated: 2026-12-28. Start here next time.
 
 ## Where things stand
 
-- Merged into `main` on 2026-12-28: https://github.com/mehmoodulhaq570/Datalyzer/pull/1
-- Stale cache fix: on branch `claude/pensive-cray-dyq8pu`, not merged when this was written.
-- All 379 tests passed on commit `7c59967` with both:
-  - pandas 3.1.2 / scipy 1.18.1 (Python 3.13)
-  - pandas 2.3.3 / scipy 1.15.3 (Python 3.11)
-- The repo has no GitHub Actions workflow, so tests do not run on pull requests. Run them locally.
+- Version 0.3.0 is built on branch `claude/pensive-cray-dyq8pu`. See `PLAN.md` for what and why, and the changelog in `README.md`.
+- All 627 tests pass on Python 3.9 (pandas 2.3) and Python 3.13 (pandas 3.1), on Linux.
+- The command was run 36 times on 33 files: 20 public datasets, the two files in this repository, and generated cases.
+  Every report was checked in light, dark and phone size.
+- `.github/workflows/tests.yml` runs the tests on every pull request, on Linux and Windows.
 
-## Done
+## How the code is organised
 
-1. **pandas 3:** the loader cleans text columns that use the new string type (`datalyzer/loader.py`, `_is_text`).
-2. **scipy 1.18:** the Kolmogorov-Smirnov normality test no longer crashes (`datalyzer/stats.py`).
-3. **Bracketed negatives:** `($300)` loads as `-300` (`datalyzer/loader.py`, `_strip_symbols`), with a new test.
-4. **Old cached results:** `CACHE_VERSION` is now 2 (`datalyzer/pipeline.py`), so results cached before these
-   fixes are recomputed. Raise it again whenever a fix changes what the same file produces.
-
-1 and 2 restore parts of `f281bc7`, which `274ba8c` had reverted. `analyze_dataframe` was left out on purpose:
-the AutoML app keeps its own copy.
+| File | Job |
+|---|---|
+| `loader.py`, `schema.py` | Read the file, decide the type of each column |
+| `analyses.py`, `prediction.py`, `chart_data.py`, `stats.py` | Work out every number |
+| `advisor.py`, `story.py` | Turn numbers into sentences, used by both the terminal and the report |
+| `console_report.py` | Terminal output |
+| `report.py`, `sections.py`, `charts.py`, `templates/` | `report.html`, `summary.json`, PDF |
+| `plots.py` | PNG images, only with `--plots` |
+| `contracts.py` | The shape of every result. Read this first |
 
 ## Not done
 
-Found during the review; none of these has been started or decided.
-
-- **Mistyped target exits with code 0:** the tool warns that the target was not found, then profiles the data
-  and shows a score, so scripts think it worked (`datalyzer/cli.py`).
-- **Crash with cp1252 output:** emojis raise `UnicodeEncodeError`. Reproduced on Linux with
-  `PYTHONIOENCODING=cp1252`; likely on Windows when output goes to a file, but not tested there.
-- **PyPI is behind:** pip downloaded 0.1.1 while the repo is at 0.2.0, so the README's
-  `pip install smart-datalyzer[pdf]` gets the old version.
-
-## Next step
-
-Merge the stale cache fix, then choose from the list above.
+- **PyPI:** it had 0.1.1. Publishing 0.3.0 needs the owner's account.
+- **Not tested by hand:** Windows, macOS, Firefox and Safari. The automatic tests cover Windows.
+- **Known limits:** test rows are picked at random, so a score for predicting the future is too optimistic. The report says so
+  when there is a date or year column. The advice "remove a column that repeats another" can be debatable, for example
+  weight and displacement of cars.
 
 ## Run the tests
 
@@ -44,7 +37,7 @@ pip install -e ".[dev]"
 ```
 
 ```bash
-python -m pytest -q
+python -m pytest -q -n auto
 ```
 
-The full suite takes about 2 minutes.
+The full suite takes about a minute.

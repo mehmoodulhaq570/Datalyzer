@@ -247,7 +247,7 @@ def test_binary_report(tmp_path):
 	assert "Each dot is one row, grouped by contract" in page.text
 	assert "49% of 790" in page.text and "18% of 391" in page.text and "22% of 319" in page.text
 	assert "Share of rows where churn is Yes" in page.text
-	assert "total_charges repeats tenure_months" in page.text
+	assert "total_charges adds nothing beyond tenure_months" in page.text
 	assert "signup_date, support_calls, region and income" in page.text
 	assert "Fix two columns before you train a model" in page.text
 	assert "All ten columns" in page.text

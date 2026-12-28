@@ -27,7 +27,7 @@ import math
 import os
 from typing import Any, Dict, List, Optional
 
-from datalyzer.contracts import SEVERITY_CRITICAL, SEVERITY_WARNING, Results, TaskType
+from datalyzer.contracts import SEVERITY_CRITICAL, SEVERITY_WARNING, ColumnRole, Results, TaskType
 
 FIX_SEVERITIES = (SEVERITY_CRITICAL, SEVERITY_WARNING)
 
@@ -117,7 +117,7 @@ def _target_story(results: Results, info: Any) -> Dict[str, Any]:
 	_scores(story, d)
 	story["claim"] = _claim(name, story["verdict"])
 	story["headline"] = _headline(story["claim"], story["verdict"], story["matters"])
-	story["caveats"] = _caveats(story, d)
+	story["caveats"] = _caveats(story, d) + _repeated_ids(results.schema)
 	return story
 
 
@@ -144,7 +144,7 @@ def _scores(story: Dict[str, Any], d: Dict[str, Any]) -> None:
 def _claim(name: str, verdict: str) -> str:
 	return {
 		"no": "This file does not predict {}",
-		"unsure": "Too few rows to tell if {} can be predicted",
+		"unsure": "Too few examples to tell if {} can be predicted",
 		"weak": "You can partly predict {}",
 	}.get(verdict, "You can predict {}").format(name)
 
@@ -167,6 +167,15 @@ def _caveats(story: Dict[str, Any], d: Dict[str, Any]) -> List[str]:
 	if d.get("metric") != "mae":
 		out.append("Accuracy counts every class equally, however many rows it has.")
 	return out
+
+
+def _repeated_ids(schema: Any) -> List[str]:
+	"""Several rows per person, machine, ...: some land in the training rows and some in the test rows."""
+	for name, info in schema.columns.items():
+		if info.role == ColumnRole.ID and 1 < info.n_unique < 0.9 * schema.n_rows * (1 - info.missing_pct / 100):
+			return ["Several rows share the same {0}, and the model may recognise them. "
+				"Expect a lower score for a new {0}.".format(name)]
+	return []
 
 
 def _join(names: List[str], limit: int = 4) -> str:

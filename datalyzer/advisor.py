@@ -700,14 +700,14 @@ def _prediction_rules(results: Results, target: str, has_rare: bool, out: _Advic
 			"A test model does not predict '{}' better than guessing.".format(target),
 			"More rows of the same columns are unlikely to help. Add columns that could influence {}.".format(target),
 			target=target, title="Add columns that say more about {}".format(target),
-			short="Nothing here predicts it better than guessing")
+			short="These columns do not explain {}. Add ones that could".format(target))
 	elif verdict == "unsure" and results.schema.n_rows >= SMALL_SAMPLE_ROWS:
 		# smaller files already have the sample_size finding
 		out.add(SEVERITY_WARNING, "no_signal",
-			"Too few rows to tell whether '{}' can be predicted better than by guessing.".format(target),
+			"Too few examples to tell whether '{}' can be predicted better than by guessing.".format(target),
 			"The test result could be luck. Collect more rows, above all of the rarest values of {}.".format(target),
 			target=target, title="" if has_rare else "Collect more rows",
-			short="" if has_rare else "Too few to tell if {} can be predicted".format(target))
+			short="" if has_rare else "Collect more rows, above all of its rarest values")
 
 
 def _class_rules(sdata: Dict[str, Any], counts: Dict[str, float], n_rows: int, target: str, out: _Advice) -> None:

@@ -193,7 +193,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 		_error(str(e), EXIT_LOAD_ERROR)
 		if not e.suggestion and e.available:
 			shown = ", ".join(e.available[:20]) + (", ..." if len(e.available) > 20 else "")
-			console.print("Columns in the file: {}".format(_esc(shown)))
+			console.print("Columns in the file: {}".format(_esc(shown)), soft_wrap=True)
 		return EXIT_LOAD_ERROR
 	except KeyboardInterrupt:
 		console.print("Stopped.")
@@ -209,12 +209,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 		return _error("Could not show the results: {}: {}".format(type(e).__name__, e), EXIT_ERROR)
 	meant = _swallowed_target(args)
 	if meant:
-		console.print("[yellow]No target was given.[/yellow] If you want to predict {0}, add --target {0}".format(_esc(meant)))
+		console.print("[yellow]No target was given.[/yellow] If you want to predict {0}, add --target {0}".format(_esc(meant)), soft_wrap=True)
 	return EXIT_OK
 
 
 def _error(text: str, code: int) -> int:
-	console.print("[red]{}[/red]".format(_esc(text)))
+	console.print("[red]{}[/red]".format(_esc(text)), soft_wrap=True)
 	return code
 
 

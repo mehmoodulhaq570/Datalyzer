@@ -406,7 +406,7 @@ def test_leak_is_excluded_unless_kept_and_reason_when_nothing_is_left(tmp_path):
 	spec = {s.name: s for s in A.get_analyses()}
 	for name in ("prediction", "feature_importance"):  # works without running leakage first
 		res = spec[name].run(df, schema, "y", make_ctx(tmp_path, plots=False))
-		assert res.status == STATUS_SKIPPED and res.reason == "every usable column gives away the answer: copy"
+		assert res.status == STATUS_SKIPPED and res.reason.startswith("every usable column gives away the answer (copy)")
 	ctx = make_ctx(tmp_path, plots=False)
 	ctx.keep_columns = ["copy"]
 	assert spec["prediction"].run(df, schema, "y", ctx).data["excluded"] == []
