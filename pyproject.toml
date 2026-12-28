@@ -38,8 +38,8 @@ all = ["pyarrow", "openpyxl", "xlrd"]
 dev = ["pytest", "pytest-xdist", "pyarrow"]
 
 [project.urls]
-Homepage = "https://github.com/mehmoodulhaq570/smart-datalyzer"
-BugTracker = "https://github.com/mehmoodulhaq570/smart-datalyzer/issues"
+Homepage = "https://github.com/mehmoodulhaq570/Datalyzer"
+BugTracker = "https://github.com/mehmoodulhaq570/Datalyzer/issues"
 
 [project.scripts]
 smart-datalyzer = "datalyzer.cli:main"

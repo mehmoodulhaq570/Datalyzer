@@ -1,3 +1,7 @@
+"""
+Older helper functions, kept so existing code that imports them still works.
+"""
+
 from datalyzer.config import console
 
 def load_dataset(file_path, max_rows=None, sheet=None, encoding=None, sep=None):
