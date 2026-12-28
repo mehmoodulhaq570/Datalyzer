@@ -35,8 +35,10 @@ from datalyzer.contracts import (
 
 __all__ = ["run_pipeline", "plan_analyses", "cache_key", "RunOptions", "Results"]
 
-# Bump when the shape of cached Results changes so stale caches are ignored.
-CACHE_VERSION = 1
+# Bump when the shape of cached Results changes, or when a fix changes what the same
+# file produces (loader, stats, analyses), so stale caches are ignored.
+# 2: pandas 3 text columns, scipy 1.18 KS test and bracketed negatives fixed.
+CACHE_VERSION = 2
 
 StepCallback = Optional[Callable[[str], None]]
 
