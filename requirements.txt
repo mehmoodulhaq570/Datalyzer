@@ -7,4 +7,4 @@ scikit-learn
 statsmodels
 rich
 jinja2
-pdfkit
+openpyxl

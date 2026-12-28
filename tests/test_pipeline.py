@@ -1,6 +1,7 @@
 """Tests for datalyzer.pipeline and datalyzer.console_report using fake stage modules."""
 
 import io
+import json
 import os
 import pickle
 import sys
@@ -35,6 +36,8 @@ from datalyzer.contracts import (
 	RunOptions,
 	TargetInfo,
 	TaskType,
+	SchemaOverrides,
+	UnknownColumnError,
 )
 
 
@@ -161,7 +164,6 @@ def test_dataset_level_once_per_target_for_each_target(fakes, data_file, tmp_pat
 	assert res.source["path"] == data_file and "df" not in res.source
 	assert res.source["warnings"] == ["loader warning"]
 	assert res.timestamp and res.runtime_seconds >= 0
-	assert os.path.isdir(os.path.join(str(tmp_path / "out"), "plots"))
 
 
 def test_flags_filter_specs(fakes, data_file, tmp_path):
@@ -219,13 +221,46 @@ def test_data_load_error_propagates(fakes, tmp_path):
 		pipeline.run_pipeline(_opts(str(tmp_path / "missing.csv"), tmp_path))
 
 
-def test_stale_plots_are_removed(fakes, data_file, tmp_path):
+def _plot_spec(name, file_name):
+	def run(df, schema, target, ctx):
+		os.makedirs(ctx.plots_dir, exist_ok=True)
+		with open(os.path.join(ctx.plots_dir, file_name), "wb") as f:
+			f.write(b"png")
+		return AnalysisResult(name=name, title=name, status=STATUS_OK, plots=["plots/" + file_name])
+	return AnalysisSpec(name=name, title=name, flag=FLAG_ALWAYS, per_target=False,
+	                    applicable=lambda schema, target: None, run=run)
+
+
+def test_only_images_the_tool_wrote_are_removed(fakes, data_file, tmp_path):
 	plots = tmp_path / "out" / "plots"
 	plots.mkdir(parents=True)
-	(plots / "old.png").write_bytes(b"x")
+	(plots / "holiday.png").write_bytes(b"mine")
+	fakes.specs = [_plot_spec("a", "a__x.png")]
+	pipeline.run_pipeline(_opts(data_file, tmp_path))
+	fakes.specs = [_plot_spec("b", "b__x.png")]
+	pipeline.run_pipeline(_opts(data_file, tmp_path))
+	assert sorted(p.name for p in plots.iterdir()) == ["b__x.png", "holiday.png"]
+	assert (plots / "holiday.png").read_bytes() == b"mine"
+
+
+def test_edited_manifest_cannot_delete_files_elsewhere(fakes, data_file, tmp_path):
+	out = tmp_path / "out"
+	(out / "plots").mkdir(parents=True)
+	victim = tmp_path / "victim.png"
+	victim.write_bytes(b"x")
+	names = ["../../victim.png", str(victim), "..\\..\\victim.png", 3, None]
+	(out / pipeline.MANIFEST).write_text(json.dumps({"plots": names}))
 	fakes.specs = [_ok_spec("overview")]
 	pipeline.run_pipeline(_opts(data_file, tmp_path))
-	assert not (plots / "old.png").exists()
+	assert victim.exists()
+
+
+def test_unreadable_file_keeps_previous_images(fakes, data_file, tmp_path):
+	fakes.specs = [_plot_spec("a", "a__x.png")]
+	pipeline.run_pipeline(_opts(data_file, tmp_path))
+	with pytest.raises(DataLoadError):
+		pipeline.run_pipeline(_opts(str(tmp_path / "missing.csv"), tmp_path))
+	assert (tmp_path / "out" / "plots" / "a__x.png").exists()
 
 
 def test_cache_hit_returns_cached_results(fakes, data_file, tmp_path):
@@ -235,7 +270,8 @@ def test_cache_hit_returns_cached_results(fakes, data_file, tmp_path):
 	first = pipeline.run_pipeline(opts)
 	assert first.source["from_cache"] is False
 	key = pipeline.cache_key(opts)
-	assert os.path.isfile(os.path.join(opts.output_dir, ".cache", key + ".pkl"))
+	assert os.path.isfile(os.path.join(pipeline.cache_dir(), key + ".pkl"))
+	assert not os.path.exists(os.path.join(opts.output_dir, ".cache"))  # never in a folder people share
 
 	second = pipeline.run_pipeline(opts)
 	assert calls == [("overview", None)] and fakes.load_calls == 1
@@ -280,14 +316,64 @@ def test_corrupt_cache_is_ignored(fakes, data_file, tmp_path):
 	fakes.specs = [_ok_spec("overview", calls=calls)]
 	opts = _opts(data_file, tmp_path, use_cache=True)
 	key = pipeline.cache_key(opts)
-	cache_dir = os.path.join(opts.output_dir, ".cache")
-	os.makedirs(cache_dir)
+	cache_dir = pipeline.cache_dir()
+	os.makedirs(cache_dir, exist_ok=True)
 	with open(os.path.join(cache_dir, key + ".pkl"), "wb") as f:
 		f.write(b"not a pickle")
 	res = pipeline.run_pipeline(opts)
 	assert calls == [("overview", None)] and res.source["from_cache"] is False
 	with open(os.path.join(cache_dir, key + ".pkl"), "rb") as f:
 		assert isinstance(pickle.load(f), Results)  # rewritten with a valid cache
+
+
+def test_cached_run_rewrites_the_report_of_another_file(fakes, data_file, tmp_path):
+	"""A, then B, then A again into one folder: the report must be A's."""
+	other = tmp_path / "other.csv"
+	other.write_text("a,b,y,z\n1,x,0,1\n2,x,0,1\n")
+	fakes.specs = [_ok_spec("overview")]
+	for path in (data_file, str(other), data_file):
+		res = pipeline.run_pipeline(_opts(path, tmp_path, use_cache=True, report=True))
+	assert res.source["from_cache"] is True
+	assert fakes.report_calls.count("html") == 3
+
+
+def test_cache_is_not_used_when_another_run_replaced_its_images(fakes, data_file, tmp_path):
+	other = tmp_path / "other.csv"
+	other.write_text("a,b,y,z\n1,x,0,1\n2,x,0,1\n")
+	fakes.specs = [_plot_spec("a", "a__x.png")]
+	first = _opts(data_file, tmp_path, use_cache=True)
+	pipeline.run_pipeline(first)
+	assert pipeline.run_pipeline(first).source["from_cache"] is True
+	pipeline.run_pipeline(_opts(str(other), tmp_path, use_cache=True))
+	assert pipeline.run_pipeline(first).source["from_cache"] is False
+
+
+def test_cache_folder_is_trimmed(fakes, data_file, tmp_path, monkeypatch):
+	monkeypatch.setattr(pipeline, "MAX_CACHE_FILES", 2)
+	fakes.specs = [_ok_spec("overview")]
+	for flag in ("stats", "outliers", "leakage"):
+		pipeline.run_pipeline(_opts(data_file, tmp_path, use_cache=True, **{flag: False}))
+	assert len([f for f in os.listdir(pipeline.cache_dir()) if f.endswith(".pkl")]) == 2
+
+
+def test_strict_names_stop_the_run_with_a_suggestion(fakes, data_file, tmp_path):
+	calls = []
+	fakes.specs = [_ok_spec("overview", calls=calls)]
+	with pytest.raises(UnknownColumnError) as e:
+		pipeline.run_pipeline(_opts(data_file, tmp_path, targets=["Y"], strict=True))
+	assert e.value.suggestion == "y" and calls == []
+	with pytest.raises(UnknownColumnError):
+		pipeline.run_pipeline(_opts(data_file, tmp_path, strict=True, overrides=SchemaOverrides(id_cols=["nope"])))
+	pipeline.run_pipeline(_opts(data_file, tmp_path, targets=["Y"]))  # the Python API still only warns
+	assert calls == [("overview", None)]
+
+
+def test_pdf_only_on_request(fakes, data_file, tmp_path):
+	fakes.specs = [_ok_spec("overview")]
+	res = pipeline.run_pipeline(_opts(data_file, tmp_path, report=True))
+	assert res.source["pipeline_warnings"] == []
+	res = pipeline.run_pipeline(_opts(data_file, tmp_path, report=True, pdf=True))
+	assert "Chrome" in res.source["pipeline_warnings"][0] and "html" in res.outputs
 
 
 def test_no_cache_option_never_reads_cache(fakes, data_file, tmp_path):
