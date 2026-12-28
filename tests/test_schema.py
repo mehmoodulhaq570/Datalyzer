@@ -317,7 +317,7 @@ def test_overrides():
 	schema = infer_schema(df, targets=["spend"], overrides=ov)
 	assert schema.columns["age"].role == ColumnRole.CATEGORICAL
 	assert schema.columns["age"].overridden
-	assert schema.columns["age"].reason == "set by --cat-cols"
+	assert schema.columns["age"].reason == "set by --type category"
 	assert schema.role("city") == ColumnRole.TEXT
 	assert "customer_id" not in schema.columns and schema.ignored == ["customer_id"]
 	assert not schema.columns["income"].overridden
