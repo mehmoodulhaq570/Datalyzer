@@ -78,27 +78,29 @@ One combined chart per column replaces the histogram, box, violin and QQ images.
 
 ```
 $ smart-datalyzer churn.csv --target churn
-churn.csv: 1,500 rows, 10 columns
 
-Churn can be predicted: 69% balanced accuracy (guessing gives 50%)
+churn.csv  1,500 rows, 10 columns
+
+You can predict churn: 69% right  guessing gets 50%
 
 Fix first
-  income         12.2% missing. Fill with the median
-  total_charges  Repeats tenure and monthly charges. Drop it
+  income           12.2% missing. Fill with the median
+  total_charges    Repeats tenure_months. Remove it
 
-Linked to churn
-  contract          8.9  ##################
-  tenure_months     4.2  #########
-  monthly_charges   1.7  ###
-  No clear link: signup_date, total_charges, support_calls, region, income
+Depends on
+  contract         ━━━━━━━━━━━━━━━━━━  8.9
+  tenure_months    ━━━━━━━━━  4.2
+  monthly_charges  ━━━  1.7
 
-Report: reports/report.html
+Report saved: reports/report.html
 ```
 
 - **Verdict instead of the 0-100 score:** can the target be predicted better than guessing, and what to fix first. The score stays in the JSON file so existing scripts keep working.
 - **Spelling mistakes stop the run:** "no column named chrun. Did you mean churn?"
 - **One option for column types:** `--type support_calls=number --type region=ignore` replaces the six separate options.
 - **Report in one file:** charts are inside `report.html`, so it can be emailed.
+- **Report design:** cobalt blue and yellow, with one picture at the top where each dot is a row of the file. Below it: what the prediction depends on, what to fix, and a small chart for every column with no clicking. Files over about 3,000 rows use one dot for several rows, and the report says how many. When the target is a number, the picture shows its spread in each group instead.
+- **Terminal colours and bars** fall back to plain text when the terminal cannot show them.
 - **Technical results** such as VIF and normality move to a closed "All test results" section.
 - **Old commands keep working**, such as `smart-datalyzer churn.csv churn`. `--details` prints everything.
 
@@ -119,7 +121,7 @@ Each step is its own pull request, and the tests must pass before the next one s
 **Step 3. New charts and report**
 - Chart data is worked out once in Python. A small script draws it, with no outside library.
 - New single-file report using the approved design (bug 9). PNG files only with `--png`.
-- Done when: the report opens from an email attachment and matches the mockup in light, dark and phone sizes.
+- Done when: the report opens from an email attachment and matches the mockup in light, dark and phone sizes, works without internet, and passes the automatic accessibility check.
 
 **Step 4. Command line, README, release**
 - Short output, `--target`, `--type` and `--details`, README with screenshots, version 0.3.0.

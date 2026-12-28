@@ -1,130 +1,115 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Smart Datalyzer mockup</title>
-<meta name="claude:search" content="Mockup of a command line data checking tool. One view shows the short terminal output, including a spelling mistake being caught. The other shows the HTML report it saves: a verdict, problems to fix, which columns are linked to the target, a chart for each column and a correlation grid. White page with blue and orange charts.">
+<meta name="claude:search" content="Mockup of the report and terminal output of a command line data checking tool. The report opens on a cobalt blue field where each row of the file is a dot, coloured by the answer being predicted, then lists what to fix on a yellow band and shows a small chart for every column. A second view shows the short terminal output.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#181a1b);--soft:light-dark(#f2f3f1,#232627);--ink:light-dark(#16181a,#eeefed);--mute:light-dark(#5c6163,#a3a8a8);--line:light-dark(#d9dbd8,#3a3e3f);--blue:light-dark(#257de0,#338ced);--act:light-dark(#1757ac,#84b9f3);--actink:light-dark(#fff,#10243c);--wash:light-dark(#e6f0fc,#1d3047);--orange:light-dark(#f47230,#e76624);--dim:light-dark(#b9bdbb,#5d6364);--warn:#fbb315}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#11131c);--ink:light-dark(#12141f,#f1f2f7);--mute:light-dark(#575b6b,#a9adbf);--line:light-dark(#dcdee6,#2f3345);--soft:light-dark(#eff1f8,#1c2030);
+--field:light-dark(#2138c9,#1b2c9c);--on:#fff;--on2:#d3daff;--no:#8c9dff;--yes:#ffd21f;--sun:light-dark(#ffd21f,#f0c419);--sunink:#1b1700;--data:light-dark(#2138c9,#7f92ff);--red:light-dark(#d8402f,#ff7a68)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,"Segoe UI",sans-serif;overflow-x:clip}
-.w{max-width:1160px;margin:auto;padding-inline:20px}
-header{border-bottom:1px solid var(--line)}header .w{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:center;padding-block:8px}
-header b{font-weight:700}nav{display:flex;flex-wrap:wrap}
-nav a{color:var(--mute);text-decoration:none;padding:10px 12px;min-height:44px;border-bottom:3px solid transparent}
-nav a[aria-current]{color:var(--ink);font-weight:600;border-color:var(--blue)}
-header small{margin-inline-start:auto;color:var(--mute)}
-main{padding-block:40px 72px}section[hidden]{display:none}
-h1{font-size:clamp(30px,4.4vw,46px);line-height:1.08;font-weight:600;letter-spacing:-.02em;margin:0 0 14px;max-width:21ch;text-wrap:balance}
-h2{font-size:25px;line-height:1.2;font-weight:600;letter-spacing:-.01em;margin:0 0 6px}h3{font-size:17px;font-weight:600;margin:0}
-p{margin:0 0 12px;max-width:66ch}.m{color:var(--mute)}small,.s{font-size:14px}
-button,select,input{font:inherit;color:inherit}
-button,.btn{min-height:44px;padding:9px 18px;border-radius:7px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:500}
-.go{background:var(--act);color:var(--actink);border-color:transparent;font-weight:600}
-select{min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);max-width:100%}
-:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px}
-.two.wide{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}details{border-top:1px solid var(--line);padding-block:6px}summary{cursor:pointer;padding:9px 0;font-weight:500;min-height:44px}
-.col{display:grid;grid-template-columns:170px minmax(0,1fr) 90px 190px;gap:18px;align-items:center;border-top:1px solid var(--line);padding:9px 10px}
-.col.t{background:var(--wash)}.col.off .strip{opacity:.35}
-.strip{display:flex;height:30px;gap:1px}.strip i{flex:1;background:var(--ink);display:flex;align-items:flex-end}.strip i:before{content:"";width:100%;height:var(--h);background:light-dark(#b6d5f8,#1757ac)}
-
-.lead{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:56px;align-items:end}
-.band{padding-top:44px;margin-top:44px;border-top:1px solid var(--line)}
-.fix{display:grid;grid-template-columns:26px minmax(0,1fr) minmax(0,1fr);gap:4px 14px;padding:16px 0;border-top:1px solid var(--line)}.fix p{margin:0}
-.ic{width:22px;height:22px}
-.pick{display:grid;gap:2px;margin-top:14px}.pick button{display:grid;grid-template-columns:132px minmax(0,1fr) 92px;gap:12px;align-items:center;border:0;padding:6px 10px;text-align:start;background:none;border-radius:7px}
-.pick button[aria-pressed=true]{background:var(--wash)}.pick button:hover{background:var(--soft)}.pick span.b{height:16px;display:block;border-radius:0 4px 4px 0;background:var(--blue)}.pick .no span.b{background:var(--dim)}.pick em{font-style:normal;text-align:end;font-size:14px}
-svg{display:block;width:100%;overflow:visible}svg text{fill:var(--mute);font-size:13px}svg text.k{fill:var(--ink);font-weight:600}
-.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 20px}.tabs button{padding:7px 14px}.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-dl{display:grid;grid-template-columns:auto auto;gap:7px 18px;margin:0;align-content:start}dt{color:var(--mute)}dd{margin:0;text-align:end;font-variant-numeric:tabular-nums}
-table{border-collapse:collapse;width:100%}.cm td,.cm th{padding:0;font-weight:500;font-size:14px}.cm td{height:52px;text-align:center;border:1px solid var(--bg)}.cm th[scope=row]{text-align:start;width:128px}.cm thead th{padding-top:6px}
-.tt th,.tt td{text-align:start;padding:9px 12px 9px 0;border-top:1px solid var(--line);font-size:15px}
-#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:6px 10px;border-radius:6px;font-size:14px;opacity:0;z-index:9;max-width:260px}
-.scroll{overflow-x:auto}.term{background:#16181a;color:#cfd3d1;border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin:10px 0 0;overflow-x:auto;font:15px/1.6 ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace}.term b{color:#fff;font-weight:600}.th{margin-top:32px}.th~p{margin-top:18px}code{background:var(--soft);padding:2px 6px;border-radius:4px;font:14px ui-monospace,Menlo,Consolas,monospace}
-@media(max-width:820px){.two,.two.wide,.lead{grid-template-columns:minmax(0,1fr);gap:28px}.col{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}.col .strip{grid-column:1/-1;order:3}.col .s{grid-column:1/-1;order:4}.fix{grid-template-columns:26px minmax(0,1fr)}.fix p:last-child{grid-column:2}header small{margin:0}}
-@media(max-width:480px){.pick button{grid-template-columns:124px minmax(0,1fr) 54px;gap:8px;padding-inline:4px;font-size:15px}nav a{padding-inline:7px;font-size:15px}.cm th[scope=row]{width:74px}.cm th{font-size:13px;line-height:1.25}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.w{max-width:1240px;margin:auto;padding-inline:clamp(18px,4vw,44px)}
+.top{background:#12141f;color:#fff}.top .w{display:flex;flex-wrap:wrap;gap:0 22px;align-items:center;font-size:15px}
+.top a{color:inherit;text-decoration:none;padding:11px 0;min-height:44px;opacity:.82}.top a[aria-current]{opacity:1;font-weight:700;box-shadow:inset 0 -3px var(--yes)}
+section[hidden]{display:none}h1,h2,h3,p{margin:0}
+h1{font-size:clamp(34px,5.6vw,68px);line-height:1;font-weight:750;font-stretch:112%;letter-spacing:-.025em;text-wrap:balance}
+h2{font-size:clamp(26px,3.2vw,38px);line-height:1.08;font-weight:720;font-stretch:110%;letter-spacing:-.018em;text-wrap:balance}
+h3{font-size:18px;line-height:1.25;font-weight:680}
+.s{font-size:14px;line-height:1.45}.m{color:var(--mute)}
+.field{background:var(--field);color:var(--on);padding-block:clamp(28px,4vw,48px) clamp(40px,5vw,64px)}.field .s{color:var(--on2)}
+.head{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:28px 64px;align-items:end;margin-top:14px}
+.score{display:grid;gap:10px}.score p{font-size:17px}.score div{height:12px;background:var(--no);position:relative;border-radius:2px}.score div i{position:absolute;inset-block:0;left:0;background:var(--on);border-radius:2px}.score span{display:flex;justify-content:space-between}
+.key{display:flex;flex-wrap:wrap;gap:6px 22px;margin:44px 0 14px}.key i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-inline-end:7px}
+#dots{display:block;width:100%}svg{display:block;width:100%;overflow:visible}svg text{font-size:13px;fill:var(--mute)}
+.field svg text{fill:var(--on2)}.field svg .n{fill:var(--on);font-weight:700}#dots .big{font-size:30px;font-weight:750;fill:var(--on);font-stretch:110%}#dots .of{font-size:14px;font-weight:450;font-stretch:100%;fill:var(--on2)}#dots .nm{font-size:17px;font-weight:650;fill:var(--on)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:44px;margin-top:56px}.three h3{margin-bottom:3px}.three svg{margin-top:16px}
+.rank{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:9px}.rank li{display:grid;grid-template-columns:124px minmax(0,1fr) 30px;gap:10px;align-items:center;font-size:15px}.rank b{height:13px;background:var(--on);border-radius:0 2px 2px 0}.rank span:last-child{text-align:end;font-weight:700}
+.sun{background:var(--sun);color:var(--sunink);padding-block:clamp(36px,4.4vw,56px)}.sun .w{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr);gap:28px 48px}.sun h3{font-size:21px;margin-bottom:8px}
+.white{padding-block:clamp(44px,5.5vw,76px)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:52px 44px;margin-top:36px}
+.c header{min-height:27px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between}.c svg{margin-block:14px 6px}
+.tag{background:var(--sun);color:var(--sunink);font-size:14px;font-weight:650;padding:2px 8px;border-radius:3px}
+.foot{background:var(--soft);padding-block:clamp(44px,5.5vw,72px)}.foot .w{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:44px 72px}
+table{border-collapse:separate;border-spacing:3px;width:100%;margin-top:20px;table-layout:fixed}td{height:62px;text-align:center;font-weight:650;border-radius:3px}th{font-weight:500;font-size:14px;line-height:1.25}th[scope=row]{text-align:start}
+.tt{table-layout:auto;border-spacing:0;margin:0}.tt td{height:auto;padding:7px 0;text-align:start;font-weight:400}.tt th{text-align:start}
+details{border-top:2px solid var(--ink)}details:last-child{border-bottom:2px solid var(--ink)}summary{cursor:pointer;padding:14px 0;font-weight:650;font-size:18px;min-height:44px}details>:last-child{padding-bottom:18px}
+code{white-space:nowrap;font:.92em ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;font-weight:600}
+:focus-visible{outline:3px solid var(--yes);outline-offset:3px}.white :focus-visible,.foot :focus-visible{outline-color:var(--data)}
+.do{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.1fr);gap:18px 56px;margin-top:52px}.do p{margin-top:8px}
+pre{margin:0;background:#0c0e17;color:#dfe2ee;border-radius:8px;padding:22px 24px;overflow-x:auto;font:15px/1.62 ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace}
+pre b{color:#fff}pre .y{color:#ffd21f}pre .g{color:#9fadff}pre .d{color:#979cb1}pre .r{color:#ff8d7d}
+#tip{position:fixed;pointer-events:none;background:#0c0e17;color:#fff;padding:7px 11px;border-radius:4px;font-size:14px;opacity:0;z-index:9;max-width:250px}
+@media(max-width:900px){.head,.sun .w,.foot .w,.do{grid-template-columns:minmax(0,1fr)}.three,.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.do{margin-top:40px}.three>:first-child{grid-column:1/-1}}
+@media(max-width:620px){.three,.grid{grid-template-columns:minmax(0,1fr);gap:40px}pre{font-size:13px;padding:16px}.top a{font-size:14px}}
 </style></head><body>
-<header><div class="w"><b>Mockup</b><nav aria-label="Views"><a href="#terminal">In the terminal</a><a href="#report">The saved report</a></nav><small>Uses a made-up churn file</small></div></header>
-<main class="w">
-<section id="v-terminal"><h1>One command, one short answer</h1><p class="m">This replaces about 280 lines of output. The full detail is in the report.</p>
-<h3 class="th">Check a file and what you want to predict</h3><pre class="term"><b>$ smart-datalyzer churn.csv --target churn</b>
+<nav class="top" aria-label="Views"><div class="w"><a href="#report">The saved report</a><a href="#terminal">In the terminal</a><span class="s" style="margin-inline-start:auto;opacity:.82">Mockup, using a made-up file</span></div></nav>
+<main>
+<section id="v-report">
+<div class="field"><div class="w"><p class="s">churn.csv, 1,500 rows, 10 columns</p>
+<div class="head"><h1>You can predict churn, and contract matters most</h1><div class="score"><p><strong>69% right</strong> on rows the test model had not seen. Guessing gets 50%.</p><div role="img" aria-label="69 percent, on a scale from 50 to 100"><i style="width:37%"></i></div><span class="s"><span>50% guessing</span><span>100% perfect</span></span></div></div>
+<div class="key s"><span>Each dot is one row, grouped by <strong>contract</strong></span><span><i style="background:var(--yes)"></i>churn is Yes</span><span><i style="background:var(--no)"></i>churn is No</span></div>
+<svg id="dots" role="img" aria-label="Churn is Yes for 49 percent of Monthly rows, 18 percent of One year rows and 22 percent of Two year rows"></svg>
+<div class="three"><div><h3>What the prediction depends on</h3><p class="s">Points of accuracy lost when a column is scrambled</p><ol class="rank" id="rank"></ol><p class="s" style="margin-top:16px">No clear link: signup_date, total_charges, support_calls, region, income</p></div>
+<div><h3>tenure_months</h3><p class="s">Churn falls the longer someone stays</p><svg id="r1" height="210" role="img" aria-label="Churn falls from 56 percent at 1 to 12 months to 17 percent at 61 to 72 months"></svg></div>
+<div><h3>monthly_charges</h3><p class="s">Churn rises with the monthly price</p><svg id="r2" height="210" role="img" aria-label="Churn rises from 24 percent at 18 to 40, to 51 percent at 100 to 130"></svg></div></div></div></div>
 
-churn.csv: 1,500 rows, 10 columns
+<div class="sun"><div class="w"><h2>Fix two columns before you train a model</h2><div><h3>Fill the gaps in income</h3><p>183 rows (12.2%) have no value. Use the median, worked out from the training rows only.</p></div><div><h3>Remove total_charges</h3><p>It is close to tenure times monthly charges, and scrambling it does not lower accuracy.</p></div></div></div>
 
-<b>Churn can be predicted: 69% balanced accuracy (guessing gives 50%)</b>
+<div class="white"><div class="w"><h2>All ten columns</h2><p class="m" style="margin-top:8px;max-width:64ch">Bars count rows. customer_id is not drawn or used, because it is different in every row. If a type is wrong, run the command again with <code>--type column=type</code>.</p><div class="grid" id="grid"></div></div></div>
 
-<b>Fix first</b>
-  income          12.2% missing. Fill with the median
-  total_charges   Repeats tenure and monthly charges. Remove it
+<div class="foot"><div class="w"><div><h2>total_charges mostly repeats tenure_months</h2><p class="m" style="margin-top:8px">1 means two numbers always rise together, 0 means no relation, and −1 means one falls as the other rises.</p><table id="cm"></table></div>
+<div><details open><summary>How this was worked out</summary><p>A random forest was trained and tested five times on different rows. The result varied by about 2 points. Accuracy counts Yes and No rows equally.</p></details>
+<details><summary>All test results</summary><table class="tt"><thead><tr><th>Column</th><th>Overlap (VIF)</th><th>Skew</th></tr></thead><tbody><tr><td>tenure_months</td><td>8.4</td><td>0.1</td></tr><tr><td>monthly_charges</td><td>3.6</td><td>0.1</td></tr><tr><td>total_charges</td><td>11.0</td><td>0.8</td></tr><tr><td>income</td><td>1.0</td><td>5.5</td></tr></tbody></table></details>
+<details><summary>How the file was read</summary><p>CSV, UTF-8, separated by commas. No duplicate rows.</p></details></div></div></div>
+</section>
 
-<b>Linked to churn</b>
-  contract          8.9  ##################
-  tenure_months     4.2  #########
-  monthly_charges   1.7  ###
-  No clear link: signup_date, total_charges, support_calls, region, income
+<section id="v-terminal" hidden><div class="white"><div class="w"><h1 style="max-width:16ch">One command, one short answer</h1>
+<div class="do"><div><h2>Check a file</h2><p class="m">Name the file and the column you want to predict. This replaces about 280 lines of output.</p></div><pre tabindex="0"><span class="d">$</span> <b>smart-datalyzer churn.csv --target churn</b>
 
-Report: reports/report.html</pre>
-<h3 class="th">A spelling mistake stops the run</h3><pre class="term"><b>$ smart-datalyzer churn.csv --target chrun</b>
+churn.csv  <span class="d">1,500 rows, 10 columns</span>
 
-Error: churn.csv has no column named "chrun". Did you mean "churn"?</pre>
-<h3 class="th">Correct a column that was read wrongly</h3><pre class="term"><b>$ smart-datalyzer churn.csv --target churn --type support_calls=number --type region=ignore</b></pre>
-<p class="m">One option replaces six. Your old commands keep working, and <code>--details</code> prints everything.</p>
-<button class="go" data-go="report">See the saved report</button></section>
+<b>You can predict churn: 69% right</b>  <span class="d">guessing gets 50%</span>
 
-<section id="v-report" hidden><p class="m">churn.csv, 1,500 rows, 10 columns</p>
-<div class="lead"><div><h1>Churn can be predicted, but fix two columns first</h1><p>A quick test model is right 69% of the time on rows it has not seen, counting stayers and leavers equally. Guessing would be right 50% of the time.</p></div><svg id="skill" height="170" role="img" aria-label="Test model 69 percent, guessing 50 percent"></svg></div>
+<span class="y">Fix first</span>
+  income           12.2% missing. Fill with the median
+  total_charges    Repeats tenure_months. Remove it
 
-<div class="band"><h2>Fix these first</h2><div id="fix"></div><p class="m s">Also fine to know: 3.7% of region is missing, and customer_id is left out because it only identifies rows.</p></div>
+<span class="g">Depends on</span>
+  contract         <span class="g">━━━━━━━━━━━━━━━━━━</span>  8.9
+  tenure_months    <span class="g">━━━━━━━━━</span>  4.2
+  monthly_charges  <span class="g">━━━</span>  1.7
 
-<div class="band"><h2>Contract type matters most</h2><p class="m">Choose a column to see how churn changes with it.</p><div class="two"><div><h3>How much accuracy drops when a column is scrambled</h3><div class="pick" id="imp"></div><p class="m s" style="margin-top:10px">Percentage points. Grey columns show no clear link: their effect is no larger than chance.</p></div><div><h3 id="rt"></h3><p class="m s" id="rs"></p><svg id="rate" height="320" role="img"></svg></div></div></div>
+Report saved: <b>reports/report.html</b></pre></div>
+<div class="do"><div><h2>Mistype a name</h2><p class="m">The run stops and suggests the right column. Today it carries on and reports 90/100.</p></div><pre tabindex="0"><span class="d">$</span> <b>smart-datalyzer churn.csv --target chrun</b>
 
-<div class="band"><h2>Look at each column</h2><div class="tabs" id="ctabs"></div><div class="two wide" id="cbox"><div><svg id="hist" height="340" role="img"></svg><p class="m s" id="hn"></p></div><dl id="stats"></dl></div></div>
-
-<div class="band"><h2>How each column was read</h2><p class="m">Marks along the top of a strip are missing values, shown where they occur in the file. If a type is wrong, run the command again with <code>--type column=type</code>.</p><div id="cols"></div></div>
-
-<div class="band two"><div><h2>Total charges rises with tenure</h2><p class="m">Blue columns rise together, red ones move in opposite directions, and grey means no relation.</p><table class="cm" id="cm"></table></div><div><h2>Everything else</h2><div id="more"></div></div></div>
-</section></main><div id="tip"></div>
+<span class="r">There is no column named "chrun".</span> Did you mean <b>churn</b>?</pre></div>
+<div class="do"><div><h2>Correct a type</h2><p class="m">One option replaces six. Old commands keep working, and <code>--details</code> prints everything.</p></div><pre tabindex="0"><span class="d">$</span> <b>smart-datalyzer churn.csv --target churn \
+    --type support_calls=number --type region=ignore</b></pre></div>
+</div></div></section></main><div id="tip"></div>
 <script>{
 const D={"skill":[0.685,0.021],"imp":[["contract",0.0888,0.013],["tenure_months",0.0421,0.0074],["monthly_charges",0.0165,0.014],["signup_date",0.006,0.0131],["total_charges",-0.0006,0.0063],["support_calls",-0.0015,0.0057],["region",-0.0049,0.0077],["income",-0.0074,0.0064]],"base":35.3,"rate":{"contract":[["Monthly",49.1,790],["One year",18.2,391],["Two year",21.9,319]],"tenure_months":[["1\u201312",56.3,284],["13\u201324",45.5,253],["25\u201336",36.1,280],["37\u201348",27.8,241],["49\u201360",21.8,211],["61\u201372",17.3,231]],"monthly_charges":[["18\u201340",24.4,164],["40\u201360",30.1,382],["60\u201380",32.7,443],["80\u2013100",41.9,344],["100\u2013130",50.9,167]],"support_calls":[["0",40.9,281],["1",31.2,503],["2",34.0,391],["3",38.5,208],["4",31.1,74],["5+",48.8,43]],"region":[["Central region with a long name",34.8,302],["East",36.9,274],["North",36.8,302],["South",32.3,269],["West",35.7,297]]},"cols":{"tenure_months":{"edges":[1.0,4.5,8.0,11.5,15.0,18.5,22.0,25.5,29.0,32.5,36.0,39.5,43.0,46.5,50.0,53.5,57.0,60.5,64.0,67.5,71.0],"n":[109,68,80,72,83,57,90,66,99,75,74,67,76,59,70,56,68,56,88,87],"q":[1.0,17.0,34.0,53.0,71.0],"mean":34.7,"whisk":[1.0,71.0],"out":0,"outv":[],"skew":0.1},"monthly_charges":{"edges":[18.0,23.6,29.2,34.8,40.4,46.0,51.6,57.2,62.8,68.4,74.0,79.6,85.2,90.8,96.4,102.0,107.6,113.2,118.8,124.4,130.0],"n":[53,31,38,54,87,90,124,126,135,126,116,131,97,76,67,54,35,21,12,27],"q":[18.0,52.9,69.1,85.9,130.0],"mean":69.5,"whisk":[18.0,130.0],"out":0,"outv":[],"skew":0.1},"total_charges":{"edges":[17.4,471.1,924.7,1378.4,1832.0,2285.7,2739.4,3193.0,3646.7,4100.3,4554.0,5007.7,5461.3,5915.0,6368.7,6822.3,7276.0,7729.6,8183.3,8637.0,9090.6],"n":[188,172,163,137,142,124,120,112,83,73,44,34,43,24,16,7,5,7,1,5],"q":[17.4,980.8,2101.4,3486.1,9090.6],"mean":2417.1,"whisk":[17.4,7214.0],"out":19,"outv":[7269.0,7278.0,7297.0,7302.0,7368.0,7546.0,7739.0,7841.0,7872.0,7912.0,8058.0,8062.0,8070.0,8250.0,8771.0,8781.0,8792.0,8875.0,9091.0],"skew":0.8},"income":{"edges":[2721.0,45231.8,87742.5,130253.2,172764.0,215274.8,257785.5,300296.2,342807.0,385317.8,427828.5,470339.2,512850.0,555360.8,597871.5,640382.2,682893.0,725403.8,767914.5,810425.2,852936.0],"n":[814,349,86,37,16,4,3,2,2,1,2,0,0,0,0,0,0,0,0,1],"q":[2721.0,20832.0,35577.0,60822.0,852936.0],"mean":49222.5,"whisk":[2721.0,120236.0],"out":79,"outv":[121298.0,122506.0,123801.0,124066.0,124240.0,124437.0,125905.0,126463.0,127211.0,128304.0,129197.0,131195.0,131225.0,131351.0,132141.0,132529.0,133268.0,134377.0,135141.0,139227.0,139870.0,140188.0,140447.0,141487.0,141962.0,142933.0,143741.0,144538.0,145202.0,145815.0,146113.0,146709.0,147024.0,147787.0,148344.0,148921.0,150595.0,151910.0,153517.0,153761.0,154185.0,155044.0,157449.0,158680.0,160079.0,165840.0,167695.0,170736.0,173413.0,173603.0,183608.0,184965.0,185329.0,187131.0,190153.0,190377.0,190747.0,192784.0,198589.0,201221.0,201638.0,204990.0,206275.0,208662.0,215592.0,239497.0,240265.0,253032.0,257837.0,276996.0,277784.0,302684.0,320681.0,373823.0,377823.0,420256.0,439760.0,453571.0,852936.0],"skew":5.5,"ledges":[2721.0,3627.0,4834.0,6444.0,8589.0,11449.0,15261.0,20342.0,27115.0,36142.0,48175.0,64214.0,85594.0,114091.0,152076.0,202707.0,270196.0,360154.0,480062.0,639893.0,852936.0],"ln":[4,7,14,25,51,82,132,174,178,182,162,143,78,44,23,8,4,5,0,1]}},"cat":{"contract":[["Monthly",790],["One year",391],["Two year",319]],"region":[["Central region with a long name",302],["East",274],["North",302],["South",269],["West",297]],"support_calls":[["0",281],["1",503],["2",391],["3",208],["4",74],["5",34],["6",7],["7",2]],"churn":[["No",971],["Yes",529]]},"corr":[[1.0,0.01,0.86,-0.08],[0.01,1.0,0.44,0.04],[0.86,0.44,1.0,-0.05],[-0.08,0.04,-0.05,1.0]],"miss":{"region":[0.04,0.0,0.0,0.0,0.04,0.04,0.04,0.0,0.04,0.04,0.0,0.0,0.04,0.04,0.04,0.0,0.04,0.08,0.04,0.0,0.0,0.0,0.04,0.04,0.0,0.04,0.08,0.08,0.04,0.12,0.04,0.08,0.0,0.08,0.0,0.04,0.0,0.04,0.04,0.0,0.0,0.08,0.04,0.04,0.08,0.0,0.04,0.04,0.04,0.04,0.0,0.16,0.0,0.0,0.04,0.0,0.08,0.0,0.12,0.16],"income":[0.24,0.16,0.24,0.04,0.16,0.16,0.04,0.16,0.0,0.12,0.16,0.08,0.12,0.2,0.24,0.04,0.08,0.08,0.24,0.16,0.24,0.12,0.08,0.08,0.12,0.2,0.12,0.08,0.12,0.04,0.16,0.04,0.12,0.04,0.12,0.2,0.08,0.08,0.04,0.16,0.12,0.12,0.08,0.16,0.04,0.2,0.0,0.04,0.08,0.16,0.08,0.12,0.24,0.08,0.12,0.16,0.12,0.12,0.12,0.2]},"prev":[["C00000","2022-01-01","One year","East","16","48.07","768.59","0","23141.0","No"],["C00001","2022-01-02","Monthly","Central region with a long name","4","96.5","375.92","1","48390.0","Yes"],["C00002","2022-01-03","Monthly","East","35","75.33","2676.88","1","57369.0","No"]]};
-const $=i=>document.getElementById(i),nf=n=>Number(n).toLocaleString('en-US'),kf=n=>n>=1e4?Math.round(n/1e3)+'K':nf(Math.round(n));
-const go=()=>{const v=['terminal','report'].includes(location.hash.slice(1))?location.hash.slice(1):'terminal';for(const x of['terminal','report'])$('v-'+x).hidden=x!==v;document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+v?a.setAttribute('aria-current','step'):a.removeAttribute('aria-current'));scrollTo(0,0);draw()};
-document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)location.hash=b.dataset.go});
-const tip=e=>{const t=e.target.closest?.('[data-tip]');$('tip').style.opacity=t?1:0;if(t){$('tip').textContent=t.dataset.tip;$('tip').style.left=Math.min(e.clientX+14,innerWidth-250)+'px';$('tip').style.top=e.clientY+16+'px'}};
-document.addEventListener('pointermove',tip);
-
-const C=[['customer_id','Identifier','C00000, C00001'],['signup_date','Date','2022-01-01 to 2026-02-08'],['contract','Category','Monthly, One year, Two year'],['region','Category','North, South and 3 more'],['tenure_months','Number','1 to 71'],['monthly_charges','Number','18 to 130'],['total_charges','Number','17 to 9,091'],['support_calls','Category','0 to 7'],['income','Number','2,721 to 852,936'],['churn','Yes or no','No, Yes']].map(([n,t,x])=>({n,t,x}));
-$('cols').innerHTML=C.map(c=>{const m=D.miss[c.n],off=c.t==='Identifier',y=c.n==='churn',pc={region:'3.7% missing',income:'12.2% missing'}[c.n];
-return`<div class="col${y?' t':''}${off?' off':''}"><strong>${c.n}</strong><div class="strip" role="img" aria-label="${pc||'No missing values'}">${Array.from({length:60},(_,k)=>`<i style="--h:${100-(m?m[k]*100:0)}%"></i>`).join('')}</div><span>${c.t}</span><span class="s">${c.x}${pc?`<br><strong>${pc}</strong>`:''}${y?'<br><strong>To predict</strong>':off?'<br><span class="m">Not used in the model</span>':''}</span></div>`}).join('');
-
-const warn='<svg class="ic" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 2 21 20H1z" fill="#fbb315"/><path d="M11 8v6M11 16v2" stroke="#16181a" stroke-width="2"/></svg>';
-$('fix').innerHTML=[['income is missing in 183 rows (12.2%)','Fill the gaps with the median. Work out the median from training rows only.'],['total_charges repeats other columns','It is close to tenure times monthly charges, and scrambling it does not lower accuracy. Remove it.']].map(([a,b])=>`<div class="fix">${warn}<h3>${a}</h3><p>${b}</p></div>`).join('');
-
-let f='contract';
-const imp=()=>{const mx=D.imp[0][1];$('imp').innerHTML=D.imp.map(([n,v,s])=>{const ok=v-s>0;return`<button class="${ok?'':'no'}" aria-pressed="${n===f}" data-f="${n}" data-tip="${n}: ${(v*100).toFixed(1)} points, give or take ${(s*100).toFixed(1)}"><span>${n}</span><span><span class="b" style="width:${Math.max(0,v/mx*100)}%"></span></span><em>${ok?(v*100).toFixed(1):'<span class="m">No link</span>'}</em></button>`}).join('')};
-$('imp').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;f=b.dataset.f;imp();rate()};
-const el=(s,h)=>{s.innerHTML=h},W=s=>s.clientWidth;
-const rate=()=>{const s=$('rate'),w=W(s);if(!w)return;const r=D.rate[f];$('rt').textContent=`Customers who left, by ${f}`;
-if(!r){$('rs').textContent='';el(s,`<text x="0" y="24">Not drawn in this mockup. The real report shows it for every column.</text>`);return}
-$('rs').textContent='Share of customers in each group. The dashed line is the average, '+Math.round(D.base)+'%.';
-const H=320,b=44,t=16,l=0,h=H-b-t,mx=62,g=w/r.length,bw=Math.min(56,g*.62),y=v=>t+h-v/mx*h,cut=x=>x.length*7.4>g?x.split(' ')[0].slice(0,Math.floor(g/7.6)):x;
-el(s,`<line x1="0" x2="${w}" y1="${t+h}" y2="${t+h}" stroke="var(--line)"/>`+r.map(([k,v,n],i)=>{const x=g*i+(g-bw)/2,Y=y(v);return`<g data-tip="${k}: ${v}% left, out of ${nf(n)} customers"><rect x="${g*i}" y="${t}" width="${g}" height="${h}" fill="transparent"/><path d="M${x} ${t+h}V${Y+4}q0-4 4-4H${x+bw-4}q4 0 4 4V${t+h}z" fill="var(--orange)"/><text class="k" x="${x+bw/2}" y="${Y-7}" text-anchor="middle">${Math.round(v)}%</text><text x="${x+bw/2}" y="${H-24}" text-anchor="middle">${cut(k)}</text></g>`}).join('')+`<line x1="0" x2="${w}" y1="${y(D.base)}" y2="${y(D.base)}" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="6 4" pointer-events="none"/>`)};
-
-let c='income',log=true;const CN=['tenure_months','monthly_charges','total_charges','income','contract','region','support_calls'];
-const hist=()=>{$('ctabs').innerHTML=CN.map(n=>`<button aria-pressed="${n===c}" data-c="${n}">${n}</button>`).join('');const s=$('hist'),w=W(s);if(!w)return;const q=D.cols[c],H=340;s.setAttribute('height',q?H:D.cat[c].length*40+16);
-if(!q){const r=D.cat[c],mx=Math.max(...r.map(x=>x[1])),rh=40,lw=Math.min(210,w*.42);el(s,r.map(([k,n],i)=>{const y=i*rh+8,bw=(w-lw-60)*n/mx;return`<g data-tip="${k}: ${nf(n)} rows"><text x="0" y="${y+15}" style="fill:var(--ink)">${k.length*7>lw?k.slice(0,Math.floor(lw/7.6))+'…':k}</text><path d="M${lw} ${y}h${Math.max(0,bw-4)}q4 0 4 4v${12}q0 4-4 4h${-Math.max(0,bw-4)}z" fill="var(--blue)"/><text x="${lw+bw+8}" y="${y+15}">${nf(n)}</text></g>`}).join(''));$('hn').textContent='Rows per value, in natural order.';$('stats').innerHTML=`<dt>Different values</dt><dd>${r.length}</dd><dt>Most common</dt><dd>${[...r].sort((a,b)=>b[1]-a[1])[0][0]}</dd><dt>Missing</dt><dd>${c==='region'?'56 (3.7%)':'None'}</dd>`;return}
-const L=q.ledges&&log,E=L?q.ledges:q.edges,N=L?q.ln:q.n,fx=v=>L?Math.log10(v):v,a=fx(E[0]),z=fx(E.at(-1)),P=8,x=v=>P+(fx(v)-a)/(z-a)*(w-2*P),mx=Math.max(...N),t=18,B=236,tk=L?[3e3,1e4,3e4,1e5,3e5]:(()=>{const r=E.at(-1)-E[0],p=10**Math.floor(Math.log10(r/4)),st=[1,2,5,10].map(k=>k*p).find(k=>r/k<=6),o=[];for(let v=Math.ceil(E[0]/st)*st;v<=E.at(-1);v+=st)o.push(v);return o})();
-const by=304,[,q1,md,q3]=q.q,[wl,wh]=q.whisk;
-el(s,`<text x="0" y="12">Rows (tallest bar ${nf(mx)})</text><line x1="0" x2="${w}" y1="${B}" y2="${B}" stroke="var(--line)"/>`+N.map((n,i)=>{const X=x(E[i])+1,ww=Math.max(1,x(E[i+1])-x(E[i])-2),h=n/mx*(B-t-8);return`<g data-tip="${nf(E[i])} to ${nf(E[i+1])}: ${nf(n)} rows"><rect x="${X}" y="${t}" width="${ww}" height="${B-t}" fill="transparent"/><rect x="${X}" y="${B-h}" width="${ww}" height="${h}" fill="var(--blue)"/></g>`}).join('')+tk.map(v=>`<text x="${x(v)}" y="${B+20}" text-anchor="middle">${kf(v)}</text>`).join('')+`<line x1="${x(wl)}" x2="${x(wh)}" y1="${by}" y2="${by}" stroke="var(--mute)" stroke-width="2"/><rect x="${x(q1)}" y="${by-12}" width="${x(q3)-x(q1)}" height="24" rx="3" fill="var(--blue)" data-tip="Middle half: ${nf(q1)} to ${nf(q3)}"/><line x1="${x(md)}" x2="${x(md)}" y1="${by-12}" y2="${by+12}" stroke="var(--bg)" stroke-width="3"/>`+q.outv.map(v=>`<circle cx="${x(v)}" cy="${by}" r="4" fill="var(--orange)" fill-opacity=".65" data-tip="Outlier: ${nf(v)}"/>`).join('')+`<text x="${x(md)}" y="${by+30}" text-anchor="middle">Median ${nf(Math.round(md))}</text>`);
-$('hn').innerHTML=(q.out?`Orange dots are the ${q.out} outliers. `:'No outliers. ')+(q.ledges?`${L?'Each step to the right multiplies the amount, because a few incomes are very high.':'A few very high incomes squeeze the rest to the left.'} <button id="lg" class="s" style="margin-top:8px;display:block">${L?'Use a normal scale':'Use a stretched scale'}</button>`:'');if($('lg'))$('lg').onclick=()=>{log=!log;hist()};
-$('stats').innerHTML=[['Lowest',q.q[0]],['Median',md],['Average',q.mean],['Highest',q.q[4]],['Outliers',q.out]].map(([k,v])=>`<dt>${k}</dt><dd>${nf(Math.round(v))}</dd>`).join('')+`<dt>Missing</dt><dd>${c==='income'?'183 (12.2%)':'None'}</dd>`};
-$('ctabs').onclick=e=>{const b=e.target.closest('[data-c]');if(b){c=b.dataset.c;hist()}};
-
-const skill=()=>{const s=$('skill'),w=W(s);if(!w)return;const x=v=>8+(v-50)/50*(w-16),y=92;el(s,`<rect x="8" y="${y-9}" width="${w-16}" height="18" rx="4" fill="var(--soft)"/><path d="M8 ${y-9}H${x(68.5)-4}q4 0 4 4v10q0 4-4 4H8z" fill="var(--blue)"/><text class="k" x="${x(68.5)}" y="${y-24}" text-anchor="middle" style="font-size:34px">69%</text><text x="8" y="${y+32}">50% guessing</text><text x="${w-8}" y="${y+32}" text-anchor="end">100% always right</text><text x="8" y="${y+58}">Varies by about 2 points between test rounds</text>`)};
-
-const br=t=>t.replace('_','_<wbr>');const N4=['tenure_months','monthly_charges','total_charges','income'];
-$('cm').innerHTML='<tbody>'+N4.slice(1).map((r,i)=>`<tr><th scope="row">${br(r)}</th>${N4.slice(0,3).map((k,j)=>{if(j>i)return'<td></td>';const v=D.corr[i+1][j],p=Math.round(Math.abs(v)*100);return`<td data-tip="${r} and ${k}: ${v}" style="background:color-mix(in oklab,${v<0?'light-dark(#ec4647,#eb6263)':'var(--blue)'} ${p}%,light-dark(#efefef,#383838));color:${p>70?'light-dark(#fff,#0c1d30)':'var(--ink)'}">${v.toFixed(2)}</td>`}).join('')}</tr>`).join('')+'</tbody><tfoot><tr><td style="height:auto"></td>'+N4.slice(0,3).map(k=>`<th>${br(k)}</th>`).join('')+'</tr></tfoot>';
-$('more').innerHTML=[['How the test was done','<p>A random forest was trained and tested five times on different rows. Each column was then shuffled to see how much accuracy dropped.</p>'],['All test results','<div class="scroll"><table class="tt"><tr><th>Column</th><th>Overlap (VIF)</th><th>Skew</th></tr><tr><td>tenure_months</td><td>8.4</td><td>0.1</td></tr><tr><td>monthly_charges</td><td>3.6</td><td>0.1</td></tr><tr><td>total_charges</td><td>11.0</td><td>0.8</td></tr><tr><td>income</td><td>1.0</td><td>5.5</td></tr></table></div>'],['How the file was read','<p>CSV, UTF-8, separated by commas. No duplicate rows.</p>']].map(([a,b])=>`<details><summary>${a}</summary>${b}</details>`).join('');
-const draw=()=>{if($('v-report').hidden)return;skill();rate();hist()};
-imp();addEventListener('hashchange',go);go();const ro=new ResizeObserver(draw);ro.observe(document.querySelector('main'));
+const $=i=>document.getElementById(i),nf=n=>Number(n).toLocaleString('en-US'),kf=n=>n>=1e4?Math.round(n/1e3)+'K':nf(Math.round(n)),W=s=>s.clientWidth;
+document.addEventListener('pointermove',e=>{const t=e.target.closest?.('[data-tip]'),p=$('tip');p.style.opacity=t?1:0;if(t){p.textContent=t.dataset.tip;p.style.left=Math.min(e.clientX+14,innerWidth-260)+'px';p.style.top=e.clientY+18+'px'}});
+const dots=()=>{const s=$('dots'),w=W(s);if(!w)return;const G=D.rate.contract.map(([k,p,n])=>({k,p,n,y:Math.round(n*p/100)})),nar=w<720,R=nar?0:18;
+let P,out='',x0=0,y0=0;if(!nar){const c=G.map(g=>Math.ceil(g.n/R)),gap=44;P=(w-gap*2)/c.reduce((a,b)=>a+b)}else P=w/46;
+const r=P*.74;for(const g of G){let a='',b='';const C=nar?46:Math.ceil(g.n/R),top=y0+62;for(let i=0;i<g.n;i++){const q=nar?i%C:Math.floor(i/R),o=nar?Math.floor(i/C):i%R,d=`M${(x0+(q+.5)*P).toFixed(1)} ${(top+(o+.5)*P).toFixed(1)}h0`;i<g.y?a+=d:b+=d}
+const h=(nar?Math.ceil(g.n/C):R)*P,ww=C*P;
+out+=`<g data-tip="${g.k}: churn is Yes in ${nf(g.y)} of ${nf(g.n)} rows"><rect x="${x0}" y="${y0}" width="${ww}" height="${h+62}" fill="transparent"/><text class="nm" x="${x0}" y="${y0+17}">${g.k}</text><text class="big" x="${x0}" y="${y0+48}">${Math.round(g.p)}%<tspan class="of" dx="9">of ${nf(g.n)}</tspan></text><path d="${b}" stroke="var(--no)" stroke-width="${r}" stroke-linecap="round"/><path d="${a}" stroke="var(--yes)" stroke-width="${r}" stroke-linecap="round"/></g>`;
+if(nar)y0+=h+62+30;else x0+=ww+44}
+s.setAttribute('height',nar?y0-30:62+R*P);s.innerHTML=out};
+const rate=(id,f)=>{const s=$(id),w=W(s);if(!w)return;const r=D.rate[f],H=210,B=H-24,g=w/r.length,mx=58;
+s.innerHTML=r.map(([k,v,n],i)=>{const h=v/mx*(B-22),x=g*i+2,b=g-4;return`<g data-tip="${k}: churn is Yes in ${v}% of ${nf(n)} rows"><rect x="${g*i}" y="0" width="${g}" height="${H}" fill="transparent"/><rect x="${x}" y="${B-h}" width="${b}" height="${h}" rx="2" fill="var(--yes)"/><text class="n" x="${x+b/2}" y="${B-h-7}" text-anchor="middle">${Math.round(v)}%</text><text x="${x+b/2}" y="${H-5}" text-anchor="middle">${k}</text></g>`}).join('')};
+$('rank').innerHTML=D.imp.slice(0,3).map(([n,v])=>`<li><span>${n}</span><span style="display:block"><b style="display:block;width:${v/D.imp[0][1]*100}%"></b></span><span>${(v*100).toFixed(1)}</span></li>`).join('');
+const X=[['churn','Yes or no, to predict',D.cat.churn,'65% No, 35% Yes'],['contract','Category',D.cat.contract,'3 different values'],['tenure_months','Number',0,'1 to 71, median 34'],['monthly_charges','Number',0,'18 to 130, median 69'],['total_charges','Number',0,'17 to 9,091, median 2,101. 19 outliers','Remove'],['income','Number',0,'2,721 to 852,936, median 35,577. 79 outliers. Stretched scale','12.2% missing'],['region','Category',D.cat.region,'5 different values, 3.7% missing'],['support_calls','Category',D.cat.support_calls,'0 to 7'],['signup_date','Date',[['2022',365],['2023',365],['2024',366],['2025',365],['2026',39]],'1 January 2022 to 8 February 2026']];
+$('grid').innerHTML=X.map(([n,t,d,x,g])=>`<article class="c"><header><h3>${n}</h3>${g?`<span class="tag">${g}</span>`:''}</header><p class="s m">${t}</p><svg id="g-${n}" height="110" role="img" aria-label="Rows per value of ${n}"></svg><p class="s">${x}</p></article>`).join('');
+const mini=([n,,d])=>{const s=$('g-'+n),w=W(s);if(!w)return;const q=D.cols[n];
+if(d){const mx=Math.max(...d.map(a=>a[1])),g=w/d.length,bw=Math.min(52,g-2);s.innerHTML=`<line x1="0" x2="${w}" y1="88.5" y2="88.5" stroke="var(--line)"/>`+d.map(([k,v],i)=>{const h=Math.max(1.5,v/mx*84),fit=Math.floor((g-6)/7.2),l=k.length>fit?k.split(' ')[0].slice(0,fit):k;return`<g data-tip="${k}: ${nf(v)} rows"><rect x="${g*i}" y="0" width="${g}" height="110" fill="transparent"/><rect x="${g*i+(g-bw)/2}" y="${88-h}" width="${bw}" height="${h}" rx="2" fill="var(--data)"/><text x="${g*i+g/2}" y="105" text-anchor="middle">${l}</text></g>`}).join('');return}
+const L=!!q.ledges,E=L?q.ledges:q.edges,N=L?q.ln:q.n,mx=Math.max(...N),g=w/N.length,f=v=>L?Math.log10(v):v,x=v=>(f(v)-f(E[0]))/(f(E.at(-1))-f(E[0]))*w,tk=L?[1e4,1e5]:[E[0],(E[0]+E.at(-1))/2,E.at(-1)];
+s.innerHTML=N.map((v,i)=>{const h=v?Math.max(1.5,v/mx*84):0;return`<g data-tip="${nf(E[i])} to ${nf(E[i+1])}: ${nf(v)} rows"><rect x="${g*i}" y="0" width="${g}" height="90" fill="transparent"/><rect x="${g*i+.75}" y="${88-h}" width="${g-1.5}" height="${h}" rx="1" fill="var(--data)"/></g>`}).join('')+tk.map((v,i)=>`<text x="${x(v)}" y="105" text-anchor="${L?'middle':['start','middle','end'][i]}">${kf(v)}</text>`).join('')};
+const N4=['tenure_months','monthly_charges','total_charges','income'],br=t=>t.replace('_','_<wbr>');
+$('cm').innerHTML='<tbody>'+N4.slice(1).map((r,i)=>`<tr><th scope="row">${br(r)}</th>${N4.slice(0,3).map((k,j)=>{if(j>i)return'<td></td>';const v=D.corr[i+1][j],p=Math.round(Math.abs(v)*100);return`<td data-tip="${r} and ${k}: ${v}" style="background:color-mix(in oklab,${v<0?'var(--red)':'var(--data)'} ${p}%,light-dark(#dfe1e8,#33384a));color:${p>60?'light-dark(#fff,#0c0e17)':'var(--ink)'}">${v.toFixed(2).replace('-','−')}</td>`}).join('')}</tr>`).join('')+'</tbody><tfoot><tr><td style="height:auto"></td>'+N4.slice(0,3).map(k=>`<th scope="col">${br(k)}</th>`).join('')+'</tr></tfoot>';
+const draw=()=>{dots();rate('r1','tenure_months');rate('r2','monthly_charges');X.forEach(mini)};
+const go=()=>{const v=location.hash==='#terminal'?'terminal':'report';for(const x of['report','terminal'])$('v-'+x).hidden=x!==v;document.querySelectorAll('.top a').forEach(a=>a.hash==='#'+v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));scrollTo(0,0);draw()};
+addEventListener('hashchange',go);go();const ro=new ResizeObserver(draw);ro.observe(document.querySelector('main'));document.fonts?.ready.then(draw);
 }</script></body></html>
