@@ -45,7 +45,7 @@ Module ownership and the public functions each must expose:
 	datalyzer/report.py
 		write_html(results: Results, output_dir: str) -> str   # path to report.html
 		write_json(results: Results, output_dir: str) -> str   # path to summary.json
-		write_pdf(html_path: str) -> str | None                # None when pdfkit/wkhtmltopdf missing
+		write_pdf(html_path: str) -> str | None                # None without Chrome, Edge or Chromium
 
 	datalyzer/console_report.py
 		render_console(results: Results) -> None               # the ONLY place that prints tables
