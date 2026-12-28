@@ -1,0 +1,147 @@
+# Plan: correct charts, simpler flow, new frontend
+
+Status: waiting for approval. No product code has been changed yet.
+The mockup is in `docs/mockup.html`.
+
+## Summary
+
+The structure of the code is good. The problems are in what users see and in a few of the numbers.
+
+1. **The images are wrong in places, not just ugly.** In my test file the chart named a column of random noise as the top predictor.
+2. **The flow asks too much.** There are 25+ command-line options, then about 280 lines of terminal output and a report with 26 images.
+3. **Some bugs are serious.** One deletes the user's own image files.
+
+I propose fixing the bugs and numbers first, then replacing the frontend with three steps: choose a file, check the columns, read the results.
+
+## How I checked
+
+I ran the tool on three datasets: `Test.xlsx` (22 rows), `combined_real_synthetic_pca_noise.csv` (20,150 rows) and a churn file I generated (1,500 rows). In the churn file I know the right answer, because I decided which columns affect churn: contract, tenure and monthly charges. Everything below was reproduced by running the code, except where it says "from reading".
+
+## What is wrong with the images
+
+| Chart | Problem | Fix |
+|---|---|---|
+| Feature importance | A random date column ranks 1st and the strongest real cause ranks 6th. Same result in 5 out of 5 repeats. The method favours columns with many different values, and a date's four parts are added together | Measure how much accuracy drops on unseen rows when a column is shuffled. This gives the right order: contract, tenure, monthly charges |
+| Violin | Shows values that cannot exist: negative income, tenure below 0, −180 million cycles | Remove |
+| Correlation heatmap | Zero is drawn in strong magenta, so "no relation" looks like a relation | Two colours with neutral grey at zero, and only half of the mirrored grid |
+| Histogram | One extreme income squeezes nearly all rows into a few bars. Columns with 3 values get a meaningless smooth curve | Log scale for very skewed columns, plain bars for few values, no curve |
+| Box plot | Shows 79 outliers for income while the table beside it says 18, because they use different rules | One rule everywhere |
+| Category bars | Rainbow colours mean nothing. Support calls are ordered 1, 2, 0, 3 | One colour, natural order for numbers |
+| t-SNE | Drawn even for 22 rows, where it shows nothing. The step that draws it is the slowest of the run | Remove from the default run |
+| Pearson and Spearman, class counts | Nearly the same picture twice | Show one |
+| **Missing** | No chart shows how a column relates to the target, which is the main question | Add: target rate or average for each value of a column |
+
+One combined chart per column replaces the histogram, box, violin and QQ images.
+
+## Software evaluation
+
+### Good, keep it
+
+- Clear layers: load, understand columns, analyse, advise, display. Each has one job.
+- One failing analysis does not stop the run, and skipped ones give a reason.
+- 380 passing tests, with many realistic file formats.
+
+### Bugs
+
+| # | Severity | Problem | Where |
+|---|---|---|---|
+| 1 | Critical | Every PNG in `<output>/plots` is deleted on each run, including files the user put there | `pipeline.py`, `_clear_stale_plots` |
+| 2 | High | Wrong importance ranking (above), repeated in the written advice | `analyses.py`, `advisor.py` |
+| 3 | High | A mistyped target still gives "90/100" and exit code 0 | `cli.py` |
+| 4 | High | The score says 90/100 for 22 rows, and 90/100 for a target that nothing in the file explains. It never checks whether a model beats guessing | `advisor.py` |
+| 5 | High | Crash when the terminal does not use UTF-8, likely on Windows when saving output to a file | `cli.py`, `console_report.py` |
+| 6 | Medium | `--id-cols a target` silently treats the target as an ID column | `cli.py` |
+| 7 | Medium | The advice recommends `--numeric-cols` and `--categorical-cols`, which do not exist | `advisor.py` |
+| 8 | Medium | `--imbalance` has no effect: no analysis uses it | `contracts.py`, `analyses.py` |
+| 9 | Medium | `report.html` loses its images when sent to someone, because they are separate files (from reading) | `report.html` |
+| 10 | Low | Very small p-values are shown as exactly 0 | `stats.py` |
+| 11 | Low | `requirements.txt` lacks `openpyxl`, so Excel files fail | `requirements.txt` |
+
+## Engineering evaluation
+
+| Area | Now | Change |
+|---|---|---|
+| Automatic checks | None on GitHub | Run the tests on every pull request: Linux and Windows, oldest and newest supported Python |
+| Chart tests | They cannot tell a right chart from a wrong one | Test the numbers behind each chart, using data where the answer is known |
+| Speed | 17 s for 1,500 rows, 51 s for 20,150 rows. The t-SNE and PCA step takes 40-50% of that | Drop t-SNE by default and stop writing 26 large images. Target: under 10 s and 25 s |
+| Cache safety | Saved in the report folder in a format that can run code when opened. A report folder from someone else is a risk (from reading) | Move it to the user's own cache folder |
+| Display code | Console, HTML and images each build their own version | Work out chart data once and draw it with one set of code |
+| Python version | Claims 3.8+, only tested on 3.11 and 3.13 | Claim only what the automatic checks cover |
+| Release | PyPI had 0.1.1, the repo is at 0.2.0 | Release 0.3.0 at the end. You publish it, since it needs your PyPI account |
+
+## New flow
+
+```
+smart-datalyzer            opens the app in your browser, on your own computer
+   1. Choose file          drop a file
+   2. Check columns        confirm the types, pick what to predict
+   3. Results              verdict, what to fix, what matters, each column
+```
+
+- Files stay on the computer. The app only listens locally and works without internet.
+- "Save report" writes one HTML file with everything inside, so it can be emailed.
+- The verdict replaces the 0-100 score on screen: can the target be predicted better than guessing, and what should be fixed first. The score stays in the JSON file so existing scripts keep working.
+- Test results such as VIF and normality move to a closed "All test results" section.
+
+The command line stays for scripts, with about 15 lines of output:
+
+```
+$ smart-datalyzer churn.csv --target churn
+churn.csv: 1,500 rows, 10 columns
+
+Churn can be predicted: 69% balanced accuracy (guessing gives 50%)
+
+Fix first
+  income         12.2% missing. Fill with the median
+  total_charges  Repeats tenure and monthly charges. Drop it
+
+Linked to churn
+  contract, tenure_months, monthly_charges
+
+Report: reports/report.html
+```
+
+Old commands such as `smart-datalyzer churn.csv churn` keep working. `--details` shows everything.
+
+## Build steps
+
+Each step is its own pull request, and the tests must pass before the next one starts.
+
+**Step 1. Safety and bugs**
+- Fix bugs 1, 3, 5, 6, 7, 8 and 11, each with a test that fails first.
+- Add the automatic checks on GitHub.
+- Done when: a user's own files survive a run and a mistyped target stops with an error that suggests the right name.
+
+**Step 2. Correct numbers**
+- New importance method, one outlier rule, a "better than guessing" check, honest p-values (bugs 2, 4 and 10).
+- Move the cache and raise its version.
+- Done when: random columns never rank as important in the known-answer datasets.
+
+**Step 3. New charts and report**
+- Chart data is worked out once in Python. A small script draws it, with no outside library.
+- New single-file report using the approved design (bug 9). PNG files only with `--png`.
+- Done when: the report opens from an email attachment and matches the mockup in light, dark and phone sizes.
+
+**Step 4. The app**
+- Local server and the three screens, using the same charts and styles as the report.
+- Safe by default: local only, a private link per session, a file size limit, uploads deleted on exit.
+- Done when: browser tests cover the full path, a wrong file type, a multi-sheet Excel file and a column type change.
+
+**Step 5. Command line, README, release**
+- Short output, `--target`, `--details`, README with screenshots, version 0.3.0.
+
+## Not included
+
+Hosting online, user accounts, training or exporting models, and connecting to databases.
+
+## Risks
+
+- **Changed numbers:** importance and outlier results will differ from 0.2.0. The release notes will say why.
+- **New dependency:** the app needs a small web server package (Flask). It installs with the tool, so one command is enough.
+- **Wide files:** shuffling every column is slow with hundreds of columns. I will cap the rows and columns used, and say so on screen.
+
+## Decisions for you
+
+1. **App or report only?** I recommend the local app. Without it, skip step 4 and choose columns through options.
+2. **Verdict instead of the 0-100 score on screen?** I recommend yes.
+3. **Does the mockup look right?** Tell me what to change before I build.
