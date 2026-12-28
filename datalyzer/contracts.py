@@ -25,7 +25,7 @@ Module ownership and the public functions each must expose:
 
 	datalyzer/prep.py
 		prepare_model_data(df, schema: DatasetSchema, target: str,
-		                   max_rows: int | None = None, random_state: int = 42)
+		                   max_rows: int | None = None, random_state: int = 42, exclude: Sequence[str] = ())
 		    -> tuple[pd.DataFrame, pd.Series]
 		    # X: all-numeric, no NaN, only FEATURE_ROLES columns (encoded);
 		    # y: target with missing rows dropped; label-encoded for classification.
@@ -33,16 +33,22 @@ Module ownership and the public functions each must expose:
 	datalyzer/analyses.py
 		get_analyses() -> list[AnalysisSpec]   # the full catalogue below
 
+	datalyzer/prediction.py                    # the `prediction` analysis: test model, groups of near-copies
+	datalyzer/chart_data.py                    # `column_charts` and `target_by_column`, also drawn by plots.py
+
 	datalyzer/pipeline.py
 		run_pipeline(options: RunOptions) -> Results
 
 	datalyzer/advisor.py
 		advise(results: Results) -> tuple[list[Finding], int]  # (findings, readiness 0-100)
 
+	datalyzer/story.py
+		build_story(results: Results) -> dict                  # headline, fixes, what matters
+
 	datalyzer/report.py
 		write_html(results: Results, output_dir: str) -> str   # path to report.html
 		write_json(results: Results, output_dir: str) -> str   # path to summary.json
-		write_pdf(html_path: str) -> str | None                # None when pdfkit/wkhtmltopdf missing
+		write_pdf(html_path: str) -> str | None                # None without Chrome, Edge or Chromium
 
 	datalyzer/console_report.py
 		render_console(results: Results) -> None               # the ONLY place that prints tables
@@ -53,7 +59,8 @@ Rules every module follows:
 	  Use DatasetSchema.columns_with_role(...) / DatasetSchema.feature_columns(...).
 	* Never silently swallow errors. Return status="failed" with the reason instead.
 	* Never modify the caller's DataFrame in place.
-	* Python >= 3.8 compatible.
+	* Python >= 3.9 compatible.
+	* User-facing sentences live in story.py and advisor.py, not in the renderers.
 """
 
 from __future__ import annotations
@@ -124,6 +131,7 @@ class SchemaOverrides:
 	text_cols: List[str] = field(default_factory=list)
 	ignore_cols: List[str] = field(default_factory=list)  # removed from the analysis entirely
 	task: Optional[TaskType] = None                        # applies to every target
+	keep_cols: List[str] = field(default_factory=list)    # never left out as "gives away the answer"
 
 
 @dataclass
@@ -211,9 +219,11 @@ class AnalysisContext:
 	plots_dir: str
 	make_plots: bool = True
 	random_state: int = 42
-	max_model_rows: int = 50000  # sample size for model-based analyses (RF, permutation, CV)
+	max_model_rows: int = 10000  # sample size for model-based analyses (RF, permutation, CV)
 	max_test_rows: int = 5000    # sample size for statistical tests (Shapiro etc.)
 	max_plot_rows: int = 5000    # sample size for scatter/swarm/t-SNE style plots
+	keep_columns: List[str] = field(default_factory=list)  # SchemaOverrides.keep_cols
+	shared: Dict[str, Any] = field(default_factory=dict)   # results one analysis leaves for a later one
 
 
 @dataclass
@@ -264,11 +274,13 @@ Dataset-level (per_target=False):
   scaling             FLAG_STATS    (NUMERIC)
       {"columns": {col: {"min", "max", "range"}}}                    # range > 1e6 only
   outliers            FLAG_OUTLIERS (NUMERIC)
-      {"method": "zscore>3", "columns": {col: {"count", "pct", "examples": [...]}}}
+      {"method": "iqr", "columns": {col: {"count", "pct", "examples": [...], "low", "high"}}}
+      # outside q1 - 1.5*IQR .. q3 + 1.5*IQR; the one outlier rule used everywhere
   normality           FLAG_STATS    (NUMERIC)
       {"columns": {col: {"skew", "kurtosis", "shapiro_p", "dagostino_p", "ks_p", "is_normal"}}}
   correlation         FLAG_STATS    (NUMERIC + BOOLEAN)
-      {"method": "spearman", "high_pairs": [{"a", "b", "value"}], "threshold": 0.9}
+      {"method": "spearman", "high_pairs": [{"a", "b", "value"}], "threshold": 0.9,
+       "matrix": {"columns": [col, ...], "values": [[float or None]]}}   # at most 12 columns: the most correlated
   categorical_association FLAG_STATS (CATEGORICAL + BOOLEAN, pairs)
       {"method": "cramers_v", "high_pairs": [{"a", "b", "value"}], "threshold": 0.8}
   vif                 FLAG_STATS    (NUMERIC)
@@ -277,8 +289,18 @@ Dataset-level (per_target=False):
       {"path": "covariance_matrix.csv"}
   dimensionality      FLAG_STATS    (NUMERIC)
       {"explained_variance": [float, ...], "n_components_90": int}
-  distribution_plots  FLAG_PLOTS    (NUMERIC histograms/box/violin; CATEGORICAL bar charts)
+  distribution_plots  FLAG_PLOTS    (PNG files: NUMERIC histogram + box, CATEGORICAL bars)
       {"columns": [col, ...]}
+  column_charts       FLAG_ALWAYS   (NUMERIC, CATEGORICAL, BOOLEAN, DATETIME; targets included)
+      {"columns": {col: {
+          "kind": "histogram",  "scale": "linear" | "log", "edges": [n+1 floats], "counts": [n ints],
+                                "median": float, "min": float, "max": float, "outliers": int
+                                # edges are rounded for the axis: show min and max as the range
+          "kind": "bars",       "labels": [str], "counts": [int], "other": int, "n_unique": int
+                                # numeric-looking labels in numeric order, others by count; at most 12,
+                                # the rest summed in "other"
+          "kind": "dates",      "labels": [str], "counts": [int]   # per year / month / day, at most 24
+      }}}
 
 Per-target (per_target=True, target set):
   target_summary      FLAG_ALWAYS
@@ -291,11 +313,29 @@ Per-target (per_target=True, target set):
       # categorical target: Kruskal-Wallis (numeric feature), Chi-square + Cramer's V (categorical)
   leakage             FLAG_LEAKAGE
       {"metric": "r2" | "balanced_accuracy", "threshold": 0.95, "cv": 3,
-       "scores": {col: score}, "flagged": [col, ...]}
+       "scores": {col: score}, "flagged": [col, ...]}   # DATETIME columns are never flagged
+  prediction          FLAG_STATS    # can the target be predicted, and from what
+      {"metric": "balanced_accuracy" | "mae",
+       "score", "guess", "score_std",       # held-out mean over folds; guess = same metric for a dummy
+       "gain",                              # 0 = no better than guessing, 1 = perfect:
+                                            # (score-guess)/(1-guess), or 1 - score/guess for mae
+       "verdict": "yes" | "weak" | "no" | "unsure",
+       "rows_used", "folds",
+       "excluded": [col, ...],              # left out because they give away the target
+       "time_column": col | None,           # a date or year feature is present: random test rows flatter the score
+       "columns": [{"name", "members": [col, ...], "drop", "drop_std",
+                    "status": "matters" | "repeats" | "no_link", "repeats": col | None}, ...]}
+      # One entry per group of near-copies, named after its strongest member, sorted by drop.
+      # drop = loss when the group is scrambled in held-out rows: accuracy (0-1), or extra error / guess for mae.
+  target_by_column    FLAG_ALWAYS   # how the target differs between the values of each feature
+      {"kind": "classes", "classes": [str, ...], "focus": str | None,   # focus: the "yes" class when binary
+       "overall": [share per class],
+       "columns": {col: {"groups": [{"label", "n", "counts": [n per class]}, ...]}}}
+      {"kind": "number", "overall": median,
+       "columns": {col: {"groups": [{"label", "n", "mean", "q1", "median", "q3"}, ...]}}}
+      # classes: at most 5 (the rest is "Other"). groups: at most 8, natural order, numbers and dates binned
   feature_importance  FLAG_STATS
-      {"importances": {col: value}}   # sorted descending
-  sensitivity         FLAG_STATS
-      {"importances": {col: value}}   # permutation importance, sorted descending
+      {"importances": {col: value}}   # "drop" of the prediction analysis per column, sorted descending
   mutual_info         FLAG_STATS
       {"scores": {col: value}}        # sorted descending
 """
@@ -318,6 +358,10 @@ class Finding:
 	recommendation: str              # what to do about it
 	columns: List[str] = field(default_factory=list)
 	target: Optional[str] = None
+	# Plain-language form for the terminal and the report. A critical/warning finding with
+	# a title is listed under "Fix first"; without one it only appears in the details.
+	title: str = ""                  # short instruction: "Fill the gaps in income"
+	short: str = ""                  # one terminal line: "12.2% missing. Fill with the median"
 
 
 @dataclass
@@ -334,6 +378,8 @@ class RunOptions:
 	load: LoadOptions = field(default_factory=LoadOptions)
 	overrides: SchemaOverrides = field(default_factory=SchemaOverrides)
 	use_cache: bool = True
+	strict: bool = False  # raise UnknownColumnError for a target / override column that does not exist
+	pdf: bool = False     # also write report.pdf (needs Chrome, Edge or Chromium)
 
 	def enabled_flags(self) -> List[str]:
 		flags = [FLAG_ALWAYS]
@@ -341,6 +387,17 @@ class RunOptions:
 			if getattr(self, name):
 				flags.append(name)
 		return flags
+
+
+class UnknownColumnError(ValueError):
+	"""A column named by the user is not in the data. `suggestion` is the closest name or None."""
+
+	def __init__(self, name: str, suggestion: Optional[str] = None, available: Optional[List[str]] = None):
+		self.name, self.suggestion, self.available = name, suggestion, list(available or [])
+		text = 'There is no column named "{}".'.format(name)
+		if suggestion:
+			text += ' Did you mean "{}"?'.format(suggestion)
+		super().__init__(text)
 
 
 @dataclass

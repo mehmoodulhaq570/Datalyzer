@@ -7,6 +7,7 @@ import pytest
 
 import datalyzer.analyses as A
 import datalyzer.plots as P
+import datalyzer.prediction as M
 from datalyzer.contracts import (
 	FLAG_ALWAYS, FLAG_LEAKAGE, FLAG_OUTLIERS, FLAG_PLOTS, FLAG_STATS, STATUS_FAILED, STATUS_OK, STATUS_SKIPPED,
 	AnalysisContext, ColumnInfo, ColumnRole as R, DatasetSchema, TargetInfo, TaskType,
@@ -24,18 +25,21 @@ CATALOGUE = {
 	"scaling": (FLAG_STATS, False, {"columns"}),
 	"outliers": (FLAG_OUTLIERS, False, {"method", "columns"}),
 	"normality": (FLAG_STATS, False, {"columns"}),
-	"correlation": (FLAG_STATS, False, {"method", "high_pairs", "threshold"}),
+	"correlation": (FLAG_STATS, False, {"method", "high_pairs", "threshold", "matrix"}),
 	"categorical_association": (FLAG_STATS, False, {"method", "high_pairs", "threshold"}),
 	"vif": (FLAG_STATS, False, {"columns"}),
 	"covariance": (FLAG_STATS, False, {"path"}),
 	"dimensionality": (FLAG_STATS, False, {"explained_variance", "n_components_90"}),
 	"distribution_plots": (FLAG_PLOTS, False, {"columns"}),
+	"column_charts": (FLAG_ALWAYS, False, {"columns"}),
 	"target_summary": (FLAG_ALWAYS, True, {"task", "n_missing", "n_classes", "class_counts", "imbalance_ratio",
 	                                       "minority_classes"}),
 	"association": (FLAG_STATS, True, {"columns"}),
 	"leakage": (FLAG_LEAKAGE, True, {"metric", "threshold", "cv", "scores", "flagged"}),
 	"feature_importance": (FLAG_STATS, True, {"importances"}),
-	"sensitivity": (FLAG_STATS, True, {"importances"}),
+	"prediction": (FLAG_STATS, True, {"metric", "score", "guess", "score_std", "gain", "verdict", "rows_used", "folds",
+	                                  "excluded", "time_column", "columns"}),
+	"target_by_column": (FLAG_ALWAYS, True, None),  # depends on the target, see test_chart_data.py
 	"mutual_info": (FLAG_STATS, True, {"scores"}),
 }
 
@@ -46,22 +50,22 @@ NESTED = {
 	"datetime_summary": {"min", "max", "span_days", "missing_pct"},
 	"text_summary": {"avg_length", "max_length", "top_words"},
 	"scaling": {"min", "max", "range"},
-	"outliers": {"count", "pct", "examples"},
+	"outliers": {"count", "pct", "examples", "low", "high"},
 	"normality": {"skew", "kurtosis", "shapiro_p", "dagostino_p", "ks_p", "is_normal"},
 	"association": {"test", "stat", "p_value", "effect_size"},
 }
 FEATURE_STATS_ROW = {"column", "role", "count", "missing_pct", "unique", "mean", "std", "min", "max", "top",
                      "top_freq"}
-MODEL_ANALYSES = ("association", "leakage", "feature_importance", "sensitivity", "mutual_info")
+MODEL_ANALYSES = ("association", "leakage", "feature_importance", "prediction", "mutual_info")
 
 
 @pytest.fixture(autouse=True, scope="module")
 def fast_settings():
 	"""Smaller forests and low-dpi plots keep the suite fast."""
-	saved = (A.RF_TREES, A.LEAKAGE_TREES, P.PLOT_DPI)
-	A.RF_TREES, A.LEAKAGE_TREES, P.PLOT_DPI = 20, 15, 40
+	saved = (M.TREES, P.PLOT_DPI)
+	M.TREES, P.PLOT_DPI = 30, 40
 	yield
-	A.RF_TREES, A.LEAKAGE_TREES, P.PLOT_DPI = saved
+	M.TREES, P.PLOT_DPI = saved
 
 
 def make_schema(df, roles, targets):
@@ -159,7 +163,7 @@ def check_results(results):
 		json.dumps(res.data)
 		json.dumps(res.notes)
 		if res.status == STATUS_OK:
-			assert set(res.data) == CATALOGUE[name][2], name
+			assert CATALOGUE[name][2] in (None, set(res.data)), name
 			if name in NESTED:
 				for entry in res.data["columns"].values():
 					assert set(entry) == NESTED[name], name
@@ -216,7 +220,10 @@ def test_mixed_dataset_values(mixed_results):
 	assert "visits" in missing  # nullable Int64 with pd.NA
 	assert ok("mixed_types")["columns"] == ["mixed"]
 	assert "big" in ok("scaling")["columns"]
-	assert "income" in ok("outliers")["columns"]
+	assert "income" in ok("outliers")["columns"] and ok("outliers")["method"] == "iqr"
+	charts = ok("column_charts")["columns"]
+	assert charts["income"]["outliers"] == ok("outliers")["columns"]["income"]["count"]  # chart and table agree
+	assert set(charts) == set(schema.columns) - {"customer_id", "comment", "constant"}
 	assert {"age", "visits", "income"} <= set(ok("normality")["columns"])
 	pairs = {(p["a"], p["b"]) for p in ok("correlation")["high_pairs"]}
 	assert ("score", "score_copy") in pairs
@@ -248,6 +255,14 @@ def test_mixed_dataset_values(mixed_results):
 	imp = ok("feature_importance", "price")["importances"]
 	assert list(imp.values()) == sorted(imp.values(), reverse=True)
 	assert "signup" in imp and "signup__year" not in imp  # datetime parts aggregated
+	assert imp["score"] == imp["score_copy"] == max(imp.values())  # near-copies share the value of their group
+	assert "price_leak" not in imp
+	test = ok("prediction", "price")
+	assert test["metric"] == "mae" and test["verdict"] == "yes" and test["excluded"] == ["price_leak"]
+	assert test["time_column"] == "signup"
+	assert [m for c in test["columns"] for m in c["members"]].count("score_copy") == 1
+	assert ok("prediction", "churn")["excluded"] == ["churn_leak"]
+	assert ok("prediction", "segment")["verdict"] in ("no", "unsure")  # random labels
 
 
 def test_id_and_text_never_features(mixed_results):
@@ -256,7 +271,8 @@ def test_id_and_text_never_features(mixed_results):
 	for t in schema.target_names:
 		for name in MODEL_ANALYSES:
 			data = results[(name, t)].data
-			cols = set(data.get("columns") or data.get("scores") or data.get("importances") or {})
+			cols = data.get("columns") or data.get("scores") or data.get("importances") or {}
+			cols = {m for c in cols for m in c["members"]} if name == "prediction" else set(cols)
 			assert cols and not (cols & excluded), (name, t)
 			assert not (cols & set(schema.target_names)), (name, t)
 
@@ -355,3 +371,77 @@ def test_failures_are_reported_not_raised(tmp_path):
 
 def test_safe_name():
 	assert P.safe_name('temp (°C) / max: "a"?') == "temp_degC_max_a"
+
+
+def test_small_p_values_are_never_stored_as_zero(tmp_path):
+	x = np.arange(3000.0)
+	df = pd.DataFrame({"x": x, "y": x ** 3})
+	schema = make_schema(df, {"x": R.NUMERIC, "y": R.NUMERIC}, {"y": TaskType.REGRESSION})
+	spec = {s.name: s for s in A.get_analyses()}
+	ctx = make_ctx(tmp_path, plots=False)
+	p = spec["association"].run(df, schema, "y", ctx).data["columns"]["x"]["p_value"]
+	assert 0 < p < 1e-100
+	normality = spec["normality"].run(df, schema, None, ctx).data["columns"]["y"]
+	assert all(0 < normality[k] < 0.0001 for k in ("shapiro_p", "dagostino_p"))
+
+
+def test_dates_are_never_flagged_as_leakage(tmp_path):
+	n = 300
+	day = np.arange(n)
+	df = pd.DataFrame({"day": pd.Timestamp("2020-01-01") + pd.to_timedelta(day, unit="D"), "y": day * 2.0 + 0.5})
+	schema = make_schema(df, {"day": R.DATETIME, "y": R.NUMERIC}, {"y": TaskType.REGRESSION})
+	ctx = AnalysisContext(output_dir=str(tmp_path), plots_dir=str(tmp_path), make_plots=False)
+	spec = {s.name: s for s in A.get_analyses()}
+	leak = spec["leakage"].run(df, schema, "y", ctx).data
+	assert leak["scores"]["day"] > 0.95 and leak["flagged"] == []
+	test = spec["prediction"].run(df, schema, "y", ctx).data
+	assert test["verdict"] == "yes" and test["time_column"] == "day"
+
+
+def test_leak_is_excluded_unless_kept_and_reason_when_nothing_is_left(tmp_path):
+	rng = np.random.RandomState(0)
+	y = rng.normal(size=300)
+	df = pd.DataFrame({"copy": y + rng.normal(0, 0.01, 300), "y": y})
+	schema = make_schema(df, {"copy": R.NUMERIC, "y": R.NUMERIC}, {"y": TaskType.REGRESSION})
+	spec = {s.name: s for s in A.get_analyses()}
+	for name in ("prediction", "feature_importance"):  # works without running leakage first
+		res = spec[name].run(df, schema, "y", make_ctx(tmp_path, plots=False))
+		assert res.status == STATUS_SKIPPED and res.reason.startswith("every usable column gives away the answer (copy)")
+	ctx = make_ctx(tmp_path, plots=False)
+	ctx.keep_columns = ["copy"]
+	assert spec["prediction"].run(df, schema, "y", ctx).data["excluded"] == []
+
+
+def test_importance_reuses_the_prediction_result(tmp_path, monkeypatch):
+	df, schema = categorical_data()
+	calls = []
+	real = M.run_prediction
+	monkeypatch.setattr(M, "run_prediction", lambda *a: calls.append(1) or real(*a))
+	spec = {s.name: s for s in A.get_analyses()}
+	ctx = make_ctx(tmp_path, plots=False)
+	test = spec["prediction"].run(df, schema, "label", ctx).data
+	importances = spec["feature_importance"].run(df, schema, "label", ctx).data["importances"]
+	assert calls == [1]
+	assert importances == {m: c["drop"] for c in test["columns"] for m in c["members"]}
+
+
+def test_correlation_matrix_keeps_the_most_correlated(tmp_path):
+	rng = np.random.RandomState(0)
+	df = pd.DataFrame({"n%d" % i: rng.normal(size=200) for i in range(20)})
+	df["n19"] = -df["n3"] + rng.normal(0, 0.05, 200)
+	schema = make_schema(df, {c: R.NUMERIC for c in df}, {})
+	res = {s.name: s for s in A.get_analyses()}["correlation"].run(df, schema, None, make_ctx(tmp_path, plots=False))
+	matrix = res.data["matrix"]
+	assert len(matrix["columns"]) == 12 and {"n3", "n19"} <= set(matrix["columns"])
+	i, j = matrix["columns"].index("n3"), matrix["columns"].index("n19")
+	assert matrix["values"][i][j] == matrix["values"][j][i] < -0.9 and matrix["values"][i][i] == 1.0
+
+
+def test_one_image_per_column_and_no_tsne_for_few_rows(tmp_path):
+	df, schema = mixed_data(n=80)
+	results = run_all(df, schema, make_ctx(tmp_path, plots=True))
+	images = [os.path.basename(p) for p in results[("distribution_plots", None)].plots]
+	assert sorted(images) == sorted("distribution_plots__%s.png" % c for c in results[("distribution_plots", None)].data["columns"])
+	assert not set(schema.target_names) & set(results[("distribution_plots", None)].data["columns"])
+	assert not any("tsne" in p for p in results[("dimensionality", None)].plots)
+	assert [os.path.basename(p) for p in results[("correlation", None)].plots] == ["correlation__spearman.png"]

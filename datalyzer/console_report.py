@@ -24,19 +24,125 @@ from datalyzer.contracts import (
 	Results,
 )
 
-__all__ = ["render_console", "MAX_ROWS"]
+__all__ = ["render_summary", "render_console", "MAX_ROWS"]
 
 MAX_ROWS = 20  # rows shown per table before "… N more"
 
 _SEVERITY_STYLE = {
-	SEVERITY_CRITICAL: ("red", "🛑 Critical"),
-	SEVERITY_WARNING: ("yellow", "⚠️ Warnings"),
-	SEVERITY_INFO: ("cyan", "💡 Info"),
+	SEVERITY_CRITICAL: ("red", "Critical"),
+	SEVERITY_WARNING: ("yellow", "Warnings"),
+	SEVERITY_INFO: ("cyan", "Info"),
 }
 
 
 # ---------------------------------------------------------------------------
-# Entry point
+# The short answer
+# ---------------------------------------------------------------------------
+
+BAR_WIDTH = 18
+NAME_WIDTH = 28
+MAX_FIXES = 5
+MAX_MATTERS = 5
+
+
+def render_summary(results: Results, console: Any = None) -> None:
+	"""Print the short answer: what can be predicted, what to fix, what matters, where the report is."""
+	from datalyzer.story import build_story, fixes_for
+	if console is None:
+		from datalyzer.config import console as default_console
+		console = default_console
+	story = build_story(results)
+	source = _as_dict(getattr(results, "source", None))
+
+	def line(text: str = "") -> None:
+		console.print(text, soft_wrap=True, highlight=False)
+
+	size = "{:,} row{}, {:,} column{}".format(
+		story["rows"], "" if story["rows"] == 1 else "s", story["cols"], "" if story["cols"] == 1 else "s")
+	line("[bold]{}[/bold]  [dim]{}[/dim]".format(_esc(story["file"]), size))
+	if source.get("truncated"):
+		line("[yellow]Only the first {:,} rows were read (--max-rows).[/yellow]".format(story["rows"]))
+
+	many = len(story["targets"]) > 1
+	for t in story["targets"]:
+		line()
+		_summary_target(line, t)
+		if many:
+			_summary_fixes(line, [f for f in story["fixes"] if f["target"] == t["name"]])
+	if not story["targets"]:
+		line()
+		line("[bold]{}[/bold]".format(_esc(story["headline"])))
+	fixes = [f for f in story["fixes"] if f["target"] is None] if many else (
+		fixes_for(story, story["targets"][0]["name"]) if story["targets"] else story["fixes"])
+	_summary_fixes(line, fixes, "Fix first in the whole file" if many else "Fix first")
+	if story["targets"] and not story["fixes"]:
+		line()
+		line("Nothing needs fixing first.")
+	line()
+	if not story["targets"]:
+		line("Add [bold]--target COLUMN[/bold] to see what can be predicted.")
+
+	failed = [a for a in _as_list(results.analyses) if getattr(a, "status", None) == STATUS_FAILED]
+	if failed:
+		line("[yellow]{} could not run. Use --details to see why.[/yellow]".format(
+			"1 check" if len(failed) == 1 else "{} checks".format(len(failed))))
+	for w in _as_list(source.get("pipeline_warnings")):
+		line("[yellow]{}[/yellow]".format(_esc(w)))
+	outputs = _as_dict(getattr(results, "outputs", None))
+	if outputs.get("html"):
+		line("Report saved: [bold]{}[/bold]".format(_esc(outputs["html"])))
+	if outputs.get("pdf"):
+		line("PDF saved: [bold]{}[/bold]".format(_esc(outputs["pdf"])))
+	if source.get("from_cache"):
+		line("[dim]This file was checked before, so the saved result was used. --no-cache runs it again.[/dim]")
+
+
+def _cut(name: Any, width: int = NAME_WIDTH) -> str:
+	name = " ".join(str(name).split())
+	return name if len(name) <= width else name[:width - 3] + "..."
+
+
+def _summary_target(line: Callable[..., None], t: Dict[str, Any]) -> None:
+	if t["short"]:
+		line("[bold]{}: {}[/bold]  [dim]{}[/dim]".format(_esc(t["claim"]), _esc(t["short"]), _esc(t["guess_short"])))
+	else:
+		line("[bold]{}[/bold]  [dim]{}[/dim]".format(_esc(t["headline"]), _esc(t["detail"])))
+	matters = t["matters"]
+	if not matters:
+		return
+	shown = matters[:MAX_MATTERS]
+	width = max(len(_cut(m["name"])) for m in shown)
+	top = max(m["points"] for m in shown) or 1
+	line()
+	line("[blue]Depends on[/blue]")
+	for m in shown:
+		bar = "\u2501" * max(1, int(round(BAR_WIDTH * m["points"] / top)))
+		extra = len(m["members"]) - 1
+		note = "" if not extra else "  [dim]with {} similar column{}[/dim]".format(extra, "" if extra == 1 else "s")
+		line("  {}  [blue]{}[/blue]  {:.1f}{}".format(_esc(_cut(m["name"]).ljust(width)), bar, m["points"], note))
+	if len(matters) > len(shown):
+		line("  [dim]and {} more in the report[/dim]".format(len(matters) - len(shown)))
+
+
+def _summary_fixes(line: Callable[..., None], fixes: List[Dict[str, Any]], title: str = "Fix first") -> None:
+	if not fixes:
+		return
+	shown = fixes[:MAX_FIXES]
+	line()
+	line("[yellow]{}[/yellow]".format(title))
+	names = []
+	for f in shown:
+		cols = f["columns"]
+		names.append("" if not cols else _cut(cols[0]) if len(cols) == 1 else "{} columns".format(len(cols)))
+	width = max(len(n) for n in names)
+	for name, f in zip(names, shown):
+		line("  {}{}".format(_esc(name.ljust(width)) + "  " if width else "", _esc(f["short"])))
+	if len(fixes) > len(shown):
+		line("  [dim]and {} more in the report[/dim]".format(len(fixes) - len(shown)))
+
+
+# ---------------------------------------------------------------------------
+# Everything (--details)
 # ---------------------------------------------------------------------------
 
 def render_console(results: Results, console: Any = None) -> None:
@@ -60,7 +166,8 @@ def render_console(results: Results, console: Any = None) -> None:
 
 def _esc(v: Any) -> str:
 	"""Escape rich markup in arbitrary text."""
-	return str(v).replace("[", "\\[")
+	from rich.markup import escape
+	return escape(str(v))
 
 
 def _num(v: Any) -> Optional[float]:
@@ -106,6 +213,12 @@ def _fmt(v: Any, digits: int = 4) -> str:
 def _pct(v: Any) -> str:
 	f = _num(v)
 	return "-" if f is None else "{:.2f}%".format(f)
+
+
+def _p(v: Any) -> str:
+	"""p-value; a tiny one is never shown as exactly 0."""
+	f = _num(v)
+	return "-" if f is None else "<0.0001" if f < 0.0001 else _fmt(f)
 
 
 def _as_dict(v: Any) -> Dict[Any, Any]:
@@ -165,9 +278,9 @@ class _Renderer:
 
 	def dataset(self) -> None:
 		s = self.source
-		self.rule("[bold blue]📦 Dataset[/bold blue]")
+		self.rule("[bold blue]Dataset[/bold blue]")
 		if s.get("path"):
-			self.c.print("[bold]📂 File:[/bold] [blue]{}[/blue]".format(_esc(s.get("path"))))
+			self.c.print("[bold]File:[/bold] [blue]{}[/blue]".format(_esc(s.get("path"))))
 		fmt = s.get("file_format")
 		parts = []
 		if fmt:
@@ -179,27 +292,27 @@ class _Renderer:
 		if s.get("sheet") not in (None, ""):
 			parts.append("sheet [cyan]{}[/cyan]".format(_esc(s.get("sheet"))))
 		if parts:
-			self.c.print("[bold]📄 Read as:[/bold] " + ", ".join(parts))
+			self.c.print("[bold]Read as:[/bold] " + ", ".join(parts))
 		sheets = _as_list(s.get("sheets_available"))
 		if len(sheets) > 1:
-			self.c.print("[bold]📑 Sheets available:[/bold] {}".format(_fmt(sheets)))
+			self.c.print("[bold]Sheets available:[/bold] {}".format(_fmt(sheets)))
 		n_rows = getattr(self.schema, "n_rows", None)
 		n_cols = getattr(self.schema, "n_cols", None)
 		if n_rows is not None or n_cols is not None:
-			self.c.print("[bold]📏 Shape:[/bold] [magenta]{}[/magenta] rows × [magenta]{}[/magenta] columns".format(
+			self.c.print("[bold]Shape:[/bold] [magenta]{}[/magenta] rows × [magenta]{}[/magenta] columns".format(
 				_fmt(n_rows), _fmt(n_cols)))
 		if s.get("truncated"):
-			self.c.print("[yellow]⚠ The file was truncated by --max_rows; results describe the first rows only.[/yellow]")
+			self.c.print("[yellow]The file was truncated by --max_rows; results describe the first rows only.[/yellow]")
 		if s.get("from_cache"):
-			self.c.print("[green]♻ Loaded cached results (use --no-cache to recompute).[/green]")
+			self.c.print("[green]Loaded cached results (use --no-cache to recompute).[/green]")
 		renamed = _as_dict(s.get("renamed_columns"))
 		if renamed:
-			self.c.print("[cyan]✏ Renamed {} column(s):[/cyan] {}".format(len(renamed), _fmt(renamed)))
+			self.c.print("[cyan]Renamed {} column(s):[/cyan] {}".format(len(renamed), _fmt(renamed)))
 		converted = _as_list(s.get("converted_columns"))
 		if converted:
-			self.c.print("[cyan]🔢 Parsed text as numbers:[/cyan] {}".format(_fmt(converted)))
+			self.c.print("[cyan]Parsed text as numbers:[/cyan] {}".format(_fmt(converted)))
 		for w in _as_list(s.get("warnings")):
-			self.c.print("[yellow]⚠ {}[/yellow]".format(_esc(w)))
+			self.c.print("[yellow]{}[/yellow]".format(_esc(w)))
 
 	def _schema_rows(self) -> List[Dict[str, Any]]:
 		if self.schema is None:
@@ -225,14 +338,14 @@ class _Renderer:
 	def understanding(self) -> None:
 		if self.schema is None:
 			return
-		self.rule("[bold green]🔍 Data Understanding[/bold green]")
+		self.rule("[bold green]Data Understanding[/bold green]")
 		rows = self._schema_rows()
 		if rows:
 			table_rows = []
 			for r in rows:
 				name = _esc(r.get("column", ""))
 				if r.get("is_target"):
-					name = "🎯 " + name
+					name = name + " (target)"
 				role = _role(r.get("role", ""))
 				if r.get("overridden"):
 					role += " *"
@@ -242,19 +355,19 @@ class _Renderer:
 			counts: Dict[str, int] = {}
 			for r in rows:
 				counts[_role(r.get("role", ""))] = counts.get(_role(r.get("role", "")), 0) + 1
-			self.c.print("[dim]Roles: {}  (🎯 target, * set by override flag)[/dim]".format(
+			self.c.print("[dim]Roles: {}  (target, * set by override flag)[/dim]".format(
 				", ".join("{} {}".format(n, k) for k, n in sorted(counts.items()))))
 		ignored = _as_list(getattr(self.schema, "ignored", None))
 		if ignored:
 			self.c.print("[dim]Ignored columns: {}[/dim]".format(_fmt(ignored)))
 		for w in _as_list(getattr(self.schema, "warnings", None)):
-			self.c.print("[yellow]⚠ {}[/yellow]".format(_esc(w)))
+			self.c.print("[yellow]{}[/yellow]".format(_esc(w)))
 
 	def dataset_analyses(self) -> None:
 		ok = [a for a in self.analyses if a.target is None and a.status == STATUS_OK]
 		if not ok:
 			return
-		self.rule("[bold magenta]🤖 Dataset Analysis[/bold magenta]")
+		self.rule("[bold magenta]Dataset Analysis[/bold magenta]")
 		for a in ok:
 			self.render_result(a)
 
@@ -267,14 +380,14 @@ class _Renderer:
 
 	def targets(self) -> None:
 		for name in self._target_names():
-			self.rule("[bold yellow]🎯 Target: {}[/bold yellow]".format(_esc(name)))
+			self.rule("[bold yellow]Target: {}[/bold yellow]".format(_esc(name)))
 			info = None
 			try:
 				info = self.schema.target(name)
 			except Exception:
 				pass
 			if info is not None:
-				self.c.print("[bold cyan]💡 Task:[/bold cyan] [bold]{}[/bold]{} — {}".format(
+				self.c.print("[bold cyan]Task:[/bold cyan] [bold]{}[/bold]{} — {}".format(
 					_esc(_role(getattr(info, "task", "?"))),
 					" (override)" if getattr(info, "overridden", False) else "",
 					_esc(getattr(info, "reason", "") or "")))
@@ -286,7 +399,7 @@ class _Renderer:
 		findings = _as_list(getattr(self.res, "findings", None))
 		if not findings:
 			return
-		self.rule("[bold cyan]🩺 Findings & Recommendations[/bold cyan]")
+		self.rule("[bold cyan]Findings & Recommendations[/bold cyan]")
 		order = [SEVERITY_CRITICAL, SEVERITY_WARNING, SEVERITY_INFO]
 		groups: Dict[str, List[Any]] = {}
 		for f in findings:
@@ -314,7 +427,7 @@ class _Renderer:
 		rows = [a for a in self.analyses if a.status != STATUS_OK]
 		if not rows:
 			return
-		self.rule("[bold]⏭ Skipped / Failed[/bold]")
+		self.rule("[bold]Skipped / Failed[/bold]")
 		self.table("Analyses not run", ["Analysis", "Target", "Status", "Reason"], [
 			[_esc(a.title or a.name), _esc(a.target) if a.target else "-",
 			 "[red]failed[/red]" if a.status == STATUS_FAILED else "[yellow]{}[/yellow]".format(_esc(a.status)),
@@ -323,35 +436,35 @@ class _Renderer:
 		], style="bold yellow", limit=50)
 
 	def summary(self) -> None:
-		self.rule("[bold blue]📘 SUMMARY[/bold blue]")
-		self.c.print("[bold]📊 Rows:[/bold] [magenta]{}[/magenta], [bold]Columns:[/bold] [magenta]{}[/magenta]".format(
+		self.rule("[bold blue]SUMMARY[/bold blue]")
+		self.c.print("[bold]Rows:[/bold] [magenta]{}[/magenta], [bold]Columns:[/bold] [magenta]{}[/magenta]".format(
 			_fmt(getattr(self.schema, "n_rows", None)), _fmt(getattr(self.schema, "n_cols", None))))
 		score = getattr(self.res, "readiness_score", None)
 		if score is not None:
 			f = _num(score)
 			color = "green" if f is not None and f >= 75 else ("yellow" if f is not None and f >= 50 else "red")
-			self.c.print("[bold]🤖 ML Readiness Score:[/bold] [{0}]{1}/100[/{0}]".format(color, _fmt(score)))
+			self.c.print("[bold]ML Readiness Score:[/bold] [{0}]{1}/100[/{0}]".format(color, _fmt(score)))
 		targets = list(_as_list(getattr(self.schema, "targets", None)))
 		if targets:
 			for t in targets:
-				self.c.print("[bold]💡 Task for[/bold] [cyan]{}[/cyan]: [bold]{}[/bold]".format(
+				self.c.print("[bold]Task for[/bold] [cyan]{}[/cyan]: [bold]{}[/bold]".format(
 					_esc(getattr(t, "name", "?")), _esc(_role(getattr(t, "task", "?")))))
 		else:
-			self.c.print("[bold]💡 Mode:[/bold] profiling (no target column given)")
+			self.c.print("[bold]Mode:[/bold] profiling (no target column given)")
 		counts = {STATUS_OK: 0, STATUS_SKIPPED: 0, STATUS_FAILED: 0}
 		for a in self.analyses:
 			counts[a.status] = counts.get(a.status, 0) + 1
-		self.c.print("[bold]🧪 Analyses:[/bold] [green]{} ok[/green], [yellow]{} skipped[/yellow], [red]{} failed[/red]".format(
+		self.c.print("[bold]Analyses:[/bold] [green]{} ok[/green], [yellow]{} skipped[/yellow], [red]{} failed[/red]".format(
 			counts[STATUS_OK], counts[STATUS_SKIPPED], counts[STATUS_FAILED]))
 		for w in _as_list(self.source.get("pipeline_warnings")):
-			self.c.print("[yellow]⚠ {}[/yellow]".format(_esc(w)))
+			self.c.print("[yellow]{}[/yellow]".format(_esc(w)))
 		outputs = _as_dict(getattr(self.res, "outputs", None))
 		for kind, path in outputs.items():
-			self.c.print("[bold]🧾 {}:[/bold] [blue]{}[/blue]".format(_esc(str(kind).upper()), _esc(path)))
-		self.c.rule("[bold green]✅ Analysis Complete[/bold green]")
+			self.c.print("[bold]{}:[/bold] [blue]{}[/blue]".format(_esc(str(kind).upper()), _esc(path)))
+		self.c.rule("[bold green]Analysis Complete[/bold green]")
 		runtime = _num(getattr(self.res, "runtime_seconds", None))
 		if runtime is not None:
-			self.c.print("[green]⏱ Total runtime: [bold]{:.2f}[/bold] seconds[/green]".format(runtime))
+			self.c.print("[green]Total runtime: [bold]{:.2f}[/bold] seconds[/green]".format(runtime))
 
 	# -- per-analysis -------------------------------------------------------
 
@@ -370,10 +483,10 @@ class _Renderer:
 			except Exception as e:
 				self.c.print("[dim]{}: could not render ({})[/dim]".format(title, _esc(type(e).__name__)))
 		for note in _as_list(a.notes):
-			self.c.print("[dim]ℹ {}[/dim]".format(_esc(note)))
+			self.c.print("[dim]{}[/dim]".format(_esc(note)))
 		plots = _as_list(a.plots)
 		if plots:
-			self.c.print("[dim]🖼 {} plot(s) saved, e.g. {}[/dim]".format(len(plots), _esc(plots[0])))
+			self.c.print("[dim]{} plot(s) saved, e.g. {}[/dim]".format(len(plots), _esc(plots[0])))
 
 
 # ---------------------------------------------------------------------------
@@ -388,23 +501,23 @@ def _generic(r: _Renderer, title: str, data: Dict[str, Any]) -> None:
 
 
 def _overview(r, title, d):
-	r.c.print("[bold]📏 Rows:[/bold] [magenta]{}[/magenta]  [bold]Columns:[/bold] [magenta]{}[/magenta]  "
-	          "[bold]💾 Memory:[/bold] [magenta]{}[/magenta] MB".format(
+	r.c.print("[bold]Rows:[/bold] [magenta]{}[/magenta]  [bold]Columns:[/bold] [magenta]{}[/magenta]  "
+	          "[bold]Memory:[/bold] [magenta]{}[/magenta] MB".format(
 		_fmt(d.get("rows")), _fmt(d.get("cols")), _fmt(_num(d.get("memory_mb")), 3)))
 	dup = _num(d.get("duplicate_rows"))
 	if dup:
-		r.c.print("[yellow]⚠ Duplicate rows: [bold]{}[/bold][/yellow]".format(_fmt(d.get("duplicate_rows"))))
+		r.c.print("[yellow]Duplicate rows: [bold]{}[/bold][/yellow]".format(_fmt(d.get("duplicate_rows"))))
 	else:
-		r.c.print("[green]✅ No duplicate rows.[/green]")
+		r.c.print("[green]No duplicate rows.[/green]")
 	roles = _as_dict(d.get("role_counts"))
 	if roles:
-		r.c.print("[bold]🧩 Roles:[/bold] " + ", ".join("{} {}".format(_fmt(n), _esc(_role(k))) for k, n in roles.items()))
+		r.c.print("[bold]Roles:[/bold] " + ", ".join("{} {}".format(_fmt(n), _esc(_role(k))) for k, n in roles.items()))
 
 
 def _missing(r, title, d):
 	cols = _as_dict(d.get("columns"))
 	if not cols:
-		r.c.print("[green]✅ No missing values.[/green]")
+		r.c.print("[green]No missing values.[/green]")
 		return
 	rows = sorted(cols.items(), key=lambda kv: -(_num(_as_dict(kv[1]).get("pct")) or 0))
 	r.table(title, ["Column", ("Missing", "right"), ("Percent", "right"), "Suggested imputation"], [
@@ -415,9 +528,9 @@ def _missing(r, title, d):
 def _mixed_types(r, title, d):
 	cols = _as_list(d.get("columns"))
 	if cols:
-		r.c.print("[yellow]⚠ Mixed-type columns ({}):[/yellow] {}".format(len(cols), _fmt(cols)))
+		r.c.print("[yellow]Mixed-type columns ({}):[/yellow] {}".format(len(cols), _fmt(cols)))
 	else:
-		r.c.print("[green]✅ No mixed-type columns.[/green]")
+		r.c.print("[green]No mixed-type columns.[/green]")
 
 
 def _feature_stats(r, title, d):
@@ -463,22 +576,26 @@ def _text_summary(r, title, d):
 def _scaling(r, title, d):
 	cols = _as_dict(d.get("columns"))
 	if not cols:
-		r.c.print("[green]✅ No extreme value ranges.[/green]")
+		r.c.print("[green]No extreme value ranges.[/green]")
 		return
 	r.table(title, ["Column", ("Min", "right"), ("Max", "right"), ("Range", "right")], [
 		[_esc(c), _as_dict(i).get("min"), _as_dict(i).get("max"), _as_dict(i).get("range")] for c, i in cols.items()],
 		style="bold yellow")
 
 
+def _method(d):
+	return "1.5 x IQR" if d.get("method") == "iqr" else _fmt(d.get("method") or "-")
+
+
 def _outliers(r, title, d):
 	cols = _as_dict(d.get("columns"))
 	if not cols:
-		r.c.print("[green]✅ No outliers detected ({}).[/green]".format(_fmt(d.get("method") or "zscore")))
+		r.c.print("[green]No outliers detected ({}).[/green]".format(_method(d)))
 		return
 	rows = sorted(cols.items(), key=lambda kv: -(_num(_as_dict(kv[1]).get("count")) or 0))
 	r.table(title, ["Feature", ("Count", "right"), ("Percent", "right"), "Examples"], [
 		[_esc(c), _as_dict(i).get("count"), _pct(_as_dict(i).get("pct")), _fmt(_as_list(_as_dict(i).get("examples"))[:5])]
-		for c, i in rows], caption="method: {}".format(_fmt(d.get("method") or "zscore")))
+		for c, i in rows], caption="method: {}".format(_method(d)))
 
 
 def _normality(r, title, d):
@@ -489,19 +606,19 @@ def _normality(r, title, d):
 		i = _as_dict(i)
 		normal = bool(i.get("is_normal"))
 		n_normal += normal
-		rows.append([_esc(c), i.get("skew"), i.get("kurtosis"), i.get("shapiro_p"), i.get("dagostino_p"),
-		             i.get("ks_p"), "✅" if normal else "❌"])
+		rows.append([_esc(c), i.get("skew"), i.get("kurtosis"), _p(i.get("shapiro_p")), _p(i.get("dagostino_p")),
+		             _p(i.get("ks_p")), "yes" if normal else "no"])
 	r.table(title, ["Feature", ("Skew", "right"), ("Kurtosis", "right"), ("Shapiro p", "right"),
 	                ("D'Agostino p", "right"), ("KS p", "right"), ("Normal?", "center")], rows, style="bold green")
 	if cols:
-		r.c.print("[yellow]🟢 Features with normal distribution:[/yellow] [bold]{}[/bold] of {}".format(n_normal, len(cols)))
+		r.c.print("[yellow]Features with normal distribution:[/yellow] [bold]{}[/bold] of {}".format(n_normal, len(cols)))
 
 
 def _pairs(r, title, d):
 	pairs = [p for p in _as_list(d.get("high_pairs")) if isinstance(p, dict)]
 	label = "{} ({}, threshold {})".format(title, _fmt(d.get("method") or ""), _fmt(d.get("threshold")))
 	if not pairs:
-		r.c.print("[green]✅ {}: no highly associated pairs.[/green]".format(label))
+		r.c.print("[green]{}: no highly associated pairs.[/green]".format(label))
 		return
 	pairs.sort(key=lambda p: -abs(_num(p.get("value")) or 0))
 	r.table(title, ["Feature A", "Feature B", ("Value", "right")],
@@ -520,7 +637,7 @@ def _vif(r, title, d):
 def _covariance(r, title, d):
 	path = d.get("path")
 	if path:
-		r.c.print("[cyan]📊 Covariance matrix saved to:[/cyan] [bold]{}[/bold]".format(_esc(path)))
+		r.c.print("[cyan]Covariance matrix saved to:[/cyan] [bold]{}[/bold]".format(_esc(path)))
 	else:
 		r.c.print("[dim]{}: no matrix written.[/dim]".format(title))
 
@@ -528,7 +645,7 @@ def _covariance(r, title, d):
 def _dimensionality(r, title, d):
 	ev = [x for x in (_num(v) for v in _as_list(d.get("explained_variance"))) if x is not None]
 	n90 = d.get("n_components_90")
-	r.c.print("[bold]📐 {}:[/bold] [magenta]{}[/magenta] component(s) explain 90% of variance".format(title, _fmt(n90)))
+	r.c.print("[bold]{}:[/bold] [magenta]{}[/magenta] component(s) explain 90% of variance".format(title, _fmt(n90)))
 	if ev:
 		cum = 0.0
 		rows = []
@@ -541,7 +658,7 @@ def _dimensionality(r, title, d):
 
 def _distribution_plots(r, title, d):
 	cols = _as_list(d.get("columns"))
-	r.c.print("[green]📊 {}: plotted {} column(s).[/green]".format(title, len(cols)))
+	r.c.print("[green]{}: plotted {} column(s).[/green]".format(title, len(cols)))
 
 
 def _target_summary(r, title, d):
@@ -569,7 +686,7 @@ def _association(r, title, d):
 	cols = _as_dict(d.get("columns"))
 	rows = sorted(cols.items(), key=lambda kv: (_num(_as_dict(kv[1]).get("p_value")) if _num(_as_dict(kv[1]).get("p_value")) is not None else 2))
 	r.table(title, ["Feature", "Test", ("Stat", "right"), ("p-value", "right"), ("Effect size", "right")], [
-		[_esc(c), _fmt(_as_dict(i).get("test")), _as_dict(i).get("stat"), _as_dict(i).get("p_value"),
+		[_esc(c), _fmt(_as_dict(i).get("test")), _as_dict(i).get("stat"), _p(_as_dict(i).get("p_value")),
 		 _as_dict(i).get("effect_size")] for c, i in rows], style="bold cyan")
 
 
@@ -578,9 +695,9 @@ def _leakage(r, title, d):
 	scores = _as_dict(d.get("scores"))
 	caption = "{}, cv={}, threshold {}".format(_fmt(d.get("metric") or ""), _fmt(d.get("cv")), _fmt(d.get("threshold")))
 	if flagged:
-		r.c.print("[red]🚨 Possible target leakage: {}[/red]".format(_fmt(flagged)))
+		r.c.print("[red]Possible target leakage: {}[/red]".format(_fmt(flagged)))
 	else:
-		r.c.print("[green]✅ No target leakage detected.[/green]")
+		r.c.print("[green]No target leakage detected.[/green]")
 	if scores:
 		rows = sorted(scores.items(), key=lambda kv: -(_num(kv[1]) or 0))
 		r.table(title, ["Feature", ("Score", "right")], [
@@ -598,6 +715,29 @@ def _ranking(key, value_label):
 		r.table(title, ["Feature", (value_label, "right")], [[_esc(c), v] for c, v in rows],
 		        style="bold magenta", limit=10)
 	return render
+
+
+def _prediction(r, title, d):
+	mae = d.get("metric") == "mae"
+	r.kv("Metric", "average error" if mae else "balanced accuracy")
+	r.kv("Score on unseen rows", "{} +/- {}".format(_fmt(d.get("score")), _fmt(d.get("score_std"))))
+	r.kv("Guessing", d.get("guess"))
+	r.kv("Rows and rounds", "{} rows, {} rounds".format(_fmt(d.get("rows_used")), _fmt(d.get("folds"))))
+	if d.get("excluded"):
+		r.kv("Left out, gives away the answer", d.get("excluded"))
+	labels = {"matters": "matters", "repeats": "repeats another column", "no_link": "no clear link"}
+	rows = []
+	for c in _as_list(d.get("columns")):
+		c = _as_dict(c)
+		status = labels.get(c.get("status"), _fmt(c.get("status")))
+		if c.get("status") == "repeats" and c.get("repeats"):
+			status = "repeats {}".format(_fmt(c.get("repeats")))
+		rows.append([_fmt([str(m) for m in _as_list(c.get("members"))] or c.get("name")), c.get("drop"), c.get("drop_std"), status])
+	r.table(title, ["Column", ("Loss when scrambled", "right"), ("+/-", "right"), "Result"], rows, style="bold magenta")
+
+
+def _in_report(r, title, d):
+	r.c.print("[dim]{}: {} column(s), drawn in report.html.[/dim]".format(title, len(_as_dict(d.get("columns")))))
 
 
 _RENDERERS: Dict[str, Callable[[_Renderer, str, Dict[str, Any]], None]] = {
@@ -623,4 +763,7 @@ _RENDERERS: Dict[str, Callable[[_Renderer, str, Dict[str, Any]], None]] = {
 	"feature_importance": _ranking("importances", "Importance"),
 	"sensitivity": _ranking("importances", "Permutation importance"),
 	"mutual_info": _ranking("scores", "Mutual information"),
+	"prediction": _prediction,
+	"target_by_column": _in_report,
+	"column_charts": _in_report,
 }

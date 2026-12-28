@@ -1,0 +1,601 @@
+{
+ "column_charts": {
+  "tenure_months": {
+   "kind": "histogram",
+   "scale": "linear",
+   "edges": [
+    1.0,
+    4.5,
+    8.0,
+    11.5,
+    15.0,
+    18.5,
+    22.0,
+    25.5,
+    29.0,
+    32.5,
+    36.0,
+    39.5,
+    43.0,
+    46.5,
+    50.0,
+    53.5,
+    57.0,
+    60.5,
+    64.0,
+    67.5,
+    71.0
+   ],
+   "counts": [
+    109,
+    68,
+    80,
+    72,
+    83,
+    57,
+    90,
+    66,
+    99,
+    75,
+    74,
+    67,
+    76,
+    59,
+    70,
+    56,
+    68,
+    56,
+    88,
+    87
+   ],
+   "median": 34.0,
+   "outliers": 0
+  },
+  "monthly_charges": {
+   "kind": "histogram",
+   "scale": "linear",
+   "edges": [
+    18.0,
+    23.6,
+    29.2,
+    34.8,
+    40.4,
+    46.0,
+    51.6,
+    57.2,
+    62.8,
+    68.4,
+    74.0,
+    79.6,
+    85.2,
+    90.8,
+    96.4,
+    102.0,
+    107.6,
+    113.2,
+    118.8,
+    124.4,
+    130.0
+   ],
+   "counts": [
+    53,
+    31,
+    38,
+    54,
+    87,
+    90,
+    124,
+    126,
+    135,
+    126,
+    116,
+    131,
+    97,
+    76,
+    67,
+    54,
+    35,
+    21,
+    12,
+    27
+   ],
+   "median": 69.1,
+   "outliers": 0
+  },
+  "total_charges": {
+   "kind": "histogram",
+   "scale": "linear",
+   "edges": [
+    17.4,
+    471.1,
+    924.7,
+    1378.4,
+    1832.0,
+    2285.7,
+    2739.4,
+    3193.0,
+    3646.7,
+    4100.3,
+    4554.0,
+    5007.7,
+    5461.3,
+    5915.0,
+    6368.7,
+    6822.3,
+    7276.0,
+    7729.6,
+    8183.3,
+    8637.0,
+    9090.6
+   ],
+   "counts": [
+    188,
+    172,
+    163,
+    137,
+    142,
+    124,
+    120,
+    112,
+    83,
+    73,
+    44,
+    34,
+    43,
+    24,
+    16,
+    7,
+    5,
+    7,
+    1,
+    5
+   ],
+   "median": 2101.4,
+   "outliers": 19
+  },
+  "income": {
+   "kind": "histogram",
+   "scale": "log",
+   "edges": [
+    2721.0,
+    3627.0,
+    4834.0,
+    6444.0,
+    8589.0,
+    11449.0,
+    15261.0,
+    20342.0,
+    27115.0,
+    36142.0,
+    48175.0,
+    64214.0,
+    85594.0,
+    114091.0,
+    152076.0,
+    202707.0,
+    270196.0,
+    360154.0,
+    480062.0,
+    639893.0,
+    852936.0
+   ],
+   "counts": [
+    4,
+    7,
+    14,
+    25,
+    51,
+    82,
+    132,
+    174,
+    178,
+    182,
+    162,
+    143,
+    78,
+    44,
+    23,
+    8,
+    4,
+    5,
+    0,
+    1
+   ],
+   "median": 35577.0,
+   "outliers": 79
+  },
+  "contract": {
+   "kind": "bars",
+   "labels": [
+    "Monthly",
+    "One year",
+    "Two year"
+   ],
+   "counts": [
+    790,
+    391,
+    319
+   ],
+   "other": 0,
+   "n_unique": 3
+  },
+  "region": {
+   "kind": "bars",
+   "labels": [
+    "Central region with a long name",
+    "East",
+    "North",
+    "South",
+    "West"
+   ],
+   "counts": [
+    302,
+    274,
+    302,
+    269,
+    297
+   ],
+   "other": 0,
+   "n_unique": 5
+  },
+  "support_calls": {
+   "kind": "bars",
+   "labels": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7"
+   ],
+   "counts": [
+    281,
+    503,
+    391,
+    208,
+    74,
+    34,
+    7,
+    2
+   ],
+   "other": 0,
+   "n_unique": 8
+  },
+  "churn": {
+   "kind": "bars",
+   "labels": [
+    "No",
+    "Yes"
+   ],
+   "counts": [
+    971,
+    529
+   ],
+   "other": 0,
+   "n_unique": 2
+  },
+  "signup_date": {
+   "kind": "dates",
+   "labels": [
+    "2022",
+    "2023",
+    "2024",
+    "2025",
+    "2026"
+   ],
+   "counts": [
+    365,
+    365,
+    366,
+    365,
+    39
+   ]
+  }
+ },
+ "target_by_column": {
+  "contract": {
+   "groups": [
+    {
+     "label": "Monthly",
+     "n": 790,
+     "counts": [
+      402,
+      388
+     ]
+    },
+    {
+     "label": "One year",
+     "n": 391,
+     "counts": [
+      320,
+      71
+     ]
+    },
+    {
+     "label": "Two year",
+     "n": 319,
+     "counts": [
+      249,
+      70
+     ]
+    }
+   ]
+  },
+  "tenure_months": {
+   "groups": [
+    {
+     "label": "1\u201312",
+     "n": 284,
+     "counts": [
+      124,
+      160
+     ]
+    },
+    {
+     "label": "13\u201324",
+     "n": 253,
+     "counts": [
+      138,
+      115
+     ]
+    },
+    {
+     "label": "25\u201336",
+     "n": 280,
+     "counts": [
+      179,
+      101
+     ]
+    },
+    {
+     "label": "37\u201348",
+     "n": 241,
+     "counts": [
+      174,
+      67
+     ]
+    },
+    {
+     "label": "49\u201360",
+     "n": 211,
+     "counts": [
+      165,
+      46
+     ]
+    },
+    {
+     "label": "61\u201372",
+     "n": 231,
+     "counts": [
+      191,
+      40
+     ]
+    }
+   ]
+  },
+  "monthly_charges": {
+   "groups": [
+    {
+     "label": "18\u201340",
+     "n": 164,
+     "counts": [
+      124,
+      40
+     ]
+    },
+    {
+     "label": "40\u201360",
+     "n": 382,
+     "counts": [
+      267,
+      115
+     ]
+    },
+    {
+     "label": "60\u201380",
+     "n": 443,
+     "counts": [
+      298,
+      145
+     ]
+    },
+    {
+     "label": "80\u2013100",
+     "n": 344,
+     "counts": [
+      200,
+      144
+     ]
+    },
+    {
+     "label": "100\u2013130",
+     "n": 167,
+     "counts": [
+      82,
+      85
+     ]
+    }
+   ]
+  },
+  "support_calls": {
+   "groups": [
+    {
+     "label": "0",
+     "n": 281,
+     "counts": [
+      166,
+      115
+     ]
+    },
+    {
+     "label": "1",
+     "n": 503,
+     "counts": [
+      346,
+      157
+     ]
+    },
+    {
+     "label": "2",
+     "n": 391,
+     "counts": [
+      258,
+      133
+     ]
+    },
+    {
+     "label": "3",
+     "n": 208,
+     "counts": [
+      128,
+      80
+     ]
+    },
+    {
+     "label": "4",
+     "n": 74,
+     "counts": [
+      51,
+      23
+     ]
+    },
+    {
+     "label": "5+",
+     "n": 43,
+     "counts": [
+      22,
+      21
+     ]
+    }
+   ]
+  },
+  "region": {
+   "groups": [
+    {
+     "label": "Central region with a long name",
+     "n": 302,
+     "counts": [
+      197,
+      105
+     ]
+    },
+    {
+     "label": "East",
+     "n": 274,
+     "counts": [
+      173,
+      101
+     ]
+    },
+    {
+     "label": "North",
+     "n": 302,
+     "counts": [
+      191,
+      111
+     ]
+    },
+    {
+     "label": "South",
+     "n": 269,
+     "counts": [
+      182,
+      87
+     ]
+    },
+    {
+     "label": "West",
+     "n": 297,
+     "counts": [
+      191,
+      106
+     ]
+    }
+   ]
+  }
+ },
+ "prediction": [
+  {
+   "name": "contract",
+   "members": [
+    "contract"
+   ],
+   "drop": 0.0888,
+   "drop_std": 0.013,
+   "status": "matters",
+   "repeats": null
+  },
+  {
+   "name": "tenure_months",
+   "members": [
+    "tenure_months"
+   ],
+   "drop": 0.0421,
+   "drop_std": 0.0074,
+   "status": "matters",
+   "repeats": null
+  },
+  {
+   "name": "monthly_charges",
+   "members": [
+    "monthly_charges"
+   ],
+   "drop": 0.0165,
+   "drop_std": 0.014,
+   "status": "matters",
+   "repeats": null
+  },
+  {
+   "name": "signup_date",
+   "members": [
+    "signup_date"
+   ],
+   "drop": 0.006,
+   "drop_std": 0.0131,
+   "status": "no_link",
+   "repeats": null
+  },
+  {
+   "name": "total_charges",
+   "members": [
+    "total_charges"
+   ],
+   "drop": -0.0006,
+   "drop_std": 0.0063,
+   "status": "repeats",
+   "repeats": "tenure_months"
+  },
+  {
+   "name": "support_calls",
+   "members": [
+    "support_calls"
+   ],
+   "drop": -0.0015,
+   "drop_std": 0.0057,
+   "status": "no_link",
+   "repeats": null
+  },
+  {
+   "name": "region",
+   "members": [
+    "region"
+   ],
+   "drop": -0.0049,
+   "drop_std": 0.0077,
+   "status": "no_link",
+   "repeats": null
+  },
+  {
+   "name": "income",
+   "members": [
+    "income"
+   ],
+   "drop": -0.0074,
+   "drop_std": 0.0064,
+   "status": "no_link",
+   "repeats": null
+  }
+ ]
+}

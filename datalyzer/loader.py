@@ -379,8 +379,8 @@ def _read_excel(path: str, opts: LoadOptions, info: LoadedData):
 		try:
 			# dtype=object keeps text cells such as "00123" as strings (pandas would otherwise
 			# re-parse them); infer_objects restores real numeric/datetime/bool columns.
-			df = xl.parse(sheet, nrows=nrows, dtype=object).infer_objects()
-			head = xl.parse(sheet, header=None, nrows=1)
+			df = pd.read_excel(xl, sheet_name=sheet, nrows=nrows, dtype=object).infer_objects()
+			head = pd.read_excel(xl, sheet_name=sheet, header=None, nrows=1)
 		except ImportError as exc:
 			raise _missing_dep("Excel", "excel", exc)
 		except Exception as exc:

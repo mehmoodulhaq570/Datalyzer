@@ -33,6 +33,12 @@ def pytest_configure(config):
 	)
 
 
+@pytest.fixture(autouse=True)
+def private_cache(tmp_path, monkeypatch):
+	"""Tests (and the CLI processes they start) never touch the user's real cache folder."""
+	monkeypatch.setenv("SMART_DATALYZER_CACHE", os.path.join(str(tmp_path), "cache"))
+
+
 def output_dir_for(tmp_path) -> str:
 	return os.path.join(str(tmp_path), "out")
 
