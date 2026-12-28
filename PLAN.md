@@ -1,6 +1,7 @@
 # Plan: correct charts, simpler flow, new frontend
 
-Status: approved and built on 2026-12-28. Every step is done except publishing 0.3.0 to PyPI.
+Status: approved, built and merged into `main` on 2026-12-28. Only publishing 0.3.0 to PyPI is left.
+The problems and file names below describe version 0.2.0.
 Decided: command line only, no browser app.
 The mockup is in `docs/mockup.html`. The plan was corrected after a second review on 18 public datasets, see "Second review".
 
@@ -32,7 +33,7 @@ I ran the tool on three datasets: `Test.xlsx` (22 rows), `combined_real_syntheti
 | Pearson and Spearman, class counts | Nearly the same picture twice | Show one |
 | **Missing** | No chart shows how a column relates to the target, which is the main question | Add: target rate or average for each value of a column |
 
-One combined chart per column replaces the histogram, box, violin and QQ images.
+One combined chart per column replaces the histogram, box and violin images. The QQ images are kept with `--plots`.
 
 ## Software evaluation
 

@@ -1,9 +1,9 @@
-[![Version](https://img.shields.io/badge/version-0.3.0-blue)](https://github.com/mehmoodulhaq570/smart-datalyzer)
+[![Version](https://img.shields.io/badge/version-0.3.0-blue)](https://github.com/mehmoodulhaq570/Datalyzer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python](https://img.shields.io/badge/python-3.9+-green.svg)](https://www.python.org/downloads/)
-[![Issues](https://img.shields.io/github/issues/mehmoodulhaq570/smart-datalyzer)](https://github.com/mehmoodulhaq570/smart-datalyzer/issues)
-[![Size](https://img.shields.io/github/repo-size/mehmoodulhaq570/smart-datalyzer.svg)](https://github.com/mehmoodulhaq570/smart-datalyzer)
-[![Downloads](https://img.shields.io/github/downloads/mehmoodulhaq570/smart-datalyzer/total.svg)](https://github.com/mehmoodulhaq570/smart-datalyzer/releases)
+[![Issues](https://img.shields.io/github/issues/mehmoodulhaq570/Datalyzer)](https://github.com/mehmoodulhaq570/Datalyzer/issues)
+[![Size](https://img.shields.io/github/repo-size/mehmoodulhaq570/Datalyzer.svg)](https://github.com/mehmoodulhaq570/Datalyzer)
+[![Downloads](https://img.shields.io/github/downloads/mehmoodulhaq570/Datalyzer/total.svg)](https://github.com/mehmoodulhaq570/Datalyzer/releases)
 
 # Smart Datalyzer
 
@@ -37,14 +37,14 @@ The example uses a made-up file.
 ## Install
 
 ```bash
-git clone https://github.com/mehmoodulhaq570/smart-datalyzer.git
+pip install git+https://github.com/mehmoodulhaq570/Datalyzer.git
 ```
+
+Python 3.9 or newer. For Parquet and old `.xls` files, install the extra readers as well:
 
 ```bash
-pip install ./smart-datalyzer
+pip install "smart-datalyzer[all] @ git+https://github.com/mehmoodulhaq570/Datalyzer.git"
 ```
-
-Python 3.9 or newer. Parquet files need `pip install "./smart-datalyzer[parquet]"`, and old `.xls` files need `[excel]`.
 
 ## Use it
 
@@ -151,6 +151,14 @@ The names and contents of every result are listed in `datalyzer/contracts.py`.
 ## Work on it
 
 ```bash
+git clone https://github.com/mehmoodulhaq570/Datalyzer.git
+```
+
+```bash
+cd Datalyzer
+```
+
+```bash
 pip install -e ".[dev]"
 ```
 
@@ -187,7 +195,7 @@ Fixed:
 
 Changed:
 
-- Images are only written with `--plots`, and t-SNE and violin images were reduced or removed.
+- PNG images are only written with `--plots` or `--auto`. Violin images are gone, and t-SNE is only drawn for 100 rows or more.
 - `sensitivity` was merged into `prediction` in `summary.json`. The PDF needs a browser instead of wkhtmltopdf.
 - Python 3.9 or newer.
 
